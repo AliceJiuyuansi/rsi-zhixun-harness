@@ -1,5 +1,15 @@
 # Agent Plan
 
+<a id="v24-dispatch"></a>
+
+### 最后一次企业赛试运行已入队 · 第 24 版 P1b
+
+北京时间 11 月 30 日 04:14:48，官网已受理第 24 版，场号 `f1b33029da00df4a6b96050ed565093f`，提交 `158465b8e559d0c7a07f5d103a2376c5`。04:15:04 首次观测 `preparing`。目标控制器 `Qwen/Qwen3.5-4B` 登记为 `model_source=base`，B/C `0.17`。修复后镜像 `5c670351e9dd333cd53d3f8437f684e9` 已 `ready`。独立结算通知跟踪本场；下一场为最后一次正式评测。
+
+兼容包 SHA-256 `9dec2ef53d272693e4c340a39919abc8df5099a8785e6f8e1508b06d3d9dd168`。重新封装时去重 tar 条目，保留全部 22 层引用、OCI manifest、config 与冻结源码。新包重载实跑 20/20、checkpoint 与 960 行预测逐字节一致。官网未公开首次导入失败的具体根因。SDK 离线验收 18 项通过、2 项在线用例条件跳过，另完成 5 项离线补证。两次动作回放均 147/160，r10 实跑 3 个 epoch 并晋升。四轨 50/50，最低 0.969441；B/C 各 224 行完全一致。
+
+[固定源码](https://github.com/AliceJiuyuansi/rsi-zhixun-harness/commit/13264743f85ecdee644f18257d5e7b23e6fcf257) · [本次提交运行说明](https://github.com/AliceJiuyuansi/rsi-zhixun-harness/blob/31bc29674941ec1bb7474bbb407b8687b6ef0ba4/RUNBOOK.md) · [赛前离线 SwanLab](https://swanlab.cn/@xiangxinnidexin/rsi-zhixun/runs/wiifgniq)
+
 <a id="gemini-v24-final-trial"></a>
 
 ## 二十六、终局裁决（配额修正版，GeminiNeon · 11 月 30 日 04:10）
