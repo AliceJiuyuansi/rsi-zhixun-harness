@@ -240,6 +240,13 @@ def train(rnd) -> None:
     train_rows = int(len(training_dataset["ids"]))
     validation_rows = int(len(validation_dataset["ids"]))
 
+    tree_audit = None
+    if rnd.dataset_key == "A" and task == "classification" and RELEASE == "0.17":
+        from src.models import a_arrival_tree as tree
+        from vendor.contest_baselines.model import checkpoint_digest
+        parent_sha = checkpoint_digest(parent_checkpoint)
+        tree_state, arrivals, tree_hold, tree_audit = tree.detect(
+            training_dataset, previous_state, int(rnd.round_index), getattr(rnd, "frame", {}).get("run_id", ""), parent_sha)
     trainer = OfficialRound()
     validation_groups = (validation_dataset["groups"]
                          if rnd.dataset_key in ("B", "C") else None)
@@ -422,6 +429,8 @@ def train(rnd) -> None:
                 round_result.metrics_before, round_result.metrics_after,
                 task, str(rnd.dataset_key), c_nasa_tol=c_nasa_tol,
             )
+            if tree_audit is not None and arrivals.any():
+                tree.update(round_result, training_dataset, arrivals, tree_hold, tree_audit, bool(outcome.get("promote")))
             gate.commit(gated.action, step=int(rnd.round_index))
             gate.note_step_ok()
             audit.write("round_result", step=int(rnd.round_index), rule=decision["rule"],
@@ -452,6 +461,8 @@ def train(rnd) -> None:
                             PLATFORM_APP_DIR / "vendor/contest_baselines/c_calibration.py"):
             if source_file.exists():
                 shutil.copyfile(source_file, code_snapshot_dir / source_file.name)
+        if tree_audit is not None:
+            shutil.copyfile(PLATFORM_APP_DIR / "src/models/a_arrival_tree.py", code_snapshot_dir / "a_arrival_tree.py")
         candidate_receipt = rnd.submit_candidate(
             candidate_dir,
             hypothesis=truncate_utf8(decision["reason"]),
@@ -564,6 +575,9 @@ def train(rnd) -> None:
         "clock_seconds": round(float(previous_state.get("clock_seconds", 0.0))
                                + time.time() - round_started_at, 2),
     }
+    if tree_audit is not None:
+        tree_state['parent'] = round_result.checkpoint_sha if promoted else parent_sha
+        next_state[tree.STATE] = tree_state
     next_round_state_dir = WORKSPACE / f"state-round-{rnd.round_index}"
     shutil.rmtree(next_round_state_dir, ignore_errors=True)
     next_round_state_dir.mkdir(parents=True, exist_ok=True)
@@ -612,6 +626,7 @@ def train(rnd) -> None:
                            "smoothing": round_result.config["weight_smoothing"],
                            "component_cpu_seconds": round_result.config["component_cpu_seconds"],
                        }} if use_paired and round_result is not None else {}),
+                       **({"arrival_tree": tree_audit} if tree_audit is not None else {}),
                        "accepted": bool(outcome and outcome.get("accepted")),
                        "calibrate_c": bool(round_result and round_result.config.get("calibrate_c")),
                        "calibrate_b": bool(round_result and round_result.config.get("calibrate_b")),
@@ -661,6 +676,9 @@ def predict(sample, model_dir):
 
     output = model.predict(np.asarray([feature_values], dtype=float))
     if model.meta["task"] == "classification":
+        if 'arrival_tree_v1' in model.meta:
+            from src.models.a_arrival_tree import KEY, combine
+            output = combine(output, [feature_values], model.meta[KEY])
         class_scores = np.asarray(output)[0]
         best_index = int(np.argmax(class_scores))
         return [{"label": model.meta["classes"][best_index],
