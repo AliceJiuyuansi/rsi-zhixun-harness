@@ -95,7 +95,7 @@ class Model:
         hidden = np.tanh(x @ self.params["w1"] + self.params["b1"])
         return hidden, hidden @ self.params["w2"] + self.params["b2"]
 
-    def fit(self, x, y, epochs, *, sample_weight=None, weight_decay=0.0, label_smoothing=0.0):
+    def fit(self, x, y, epochs, *, sample_weight=None, weight_decay=0.0, label_smoothing=0.0, old_teacher=None):
         if type(epochs) is not int or not 1 <= epochs <= 10000:
             raise ValueError("epochs must be between 1 and 10000")
         x = self.normalized(x)
@@ -105,6 +105,13 @@ class Model:
             raise ValueError("weight decay must be finite and nonnegative")
         if not 0 <= label_smoothing < 1 or (label_smoothing and self.meta["task"] != "classification"):
             raise ValueError("label smoothing is only supported for classification in [0, 1)")
+        if old_teacher is not None:
+            if (self.meta['task'] != 'classification' or old_teacher.shape != (len(x), len(self.meta['classes']))
+                    or not np.isfinite(old_teacher).all() or (old_teacher < 0).any()):
+                raise ValueError('invalid teacher probability matrix')
+            old_mask = old_teacher.sum(1) > 0
+            if not old_mask.any() or not np.allclose(old_teacher[old_mask].sum(1), 1.):
+                raise ValueError('invalid old-row distribution')
         weight_sum = len(x)
         if sample_weight is not None:
             sample_weight = np.asarray(sample_weight, dtype=float)
@@ -128,6 +135,7 @@ class Model:
             # Epoch-indexed shuffling makes split/resumed execution reproduce a continuous run.
             rng = np.random.default_rng(np.random.SeedSequence([self.meta["seed"], self.meta["epochs"]]))
             order = rng.permutation(len(x))
+            kd_sum = 0.0
             loss_sum = 0.0
             for start in range(0, len(order), self.meta["batch_size"]):
                 indices = order[start:start + self.meta["batch_size"]]
@@ -152,6 +160,14 @@ class Model:
                         delta /= len(indices)
                     else:
                         delta *= (weights / weights.sum())[:, None]
+                    if old_teacher is not None:
+                        mask = old_mask[indices]
+                        if mask.any():
+                            q = old_teacher[indices[mask]]
+                            soft = np.exp(logits[mask] / 2.)
+                            soft /= soft.sum(axis=1, keepdims=True)
+                            kd_sum += float((q * (np.log(np.maximum(q, 1e-300)) - np.log(np.maximum(soft, 1e-300)))).sum())
+                            delta[mask] += .4 * 2. * (soft - q) / mask.sum()
                 else:
                     error = logits[:, 0] - expected
                     if weights is None:
@@ -180,7 +196,10 @@ class Model:
                 if not all(np.all(np.isfinite(p)) for p in self.params.values()):
                     raise ValueError("nonfinite model state")
             self.meta["epochs"] += 1
-            epoch_losses.append(loss_sum / weight_sum)
+            loss = loss_sum / weight_sum
+            if old_teacher is not None:
+                loss += .4 * 4. * kd_sum / old_mask.sum()
+            epoch_losses.append(loss)
         self.validate()
         return epoch_losses
 

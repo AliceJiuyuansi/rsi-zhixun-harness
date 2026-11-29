@@ -240,6 +240,11 @@ def train(rnd) -> None:
     train_rows = int(len(training_dataset["ids"]))
     validation_rows = int(len(validation_dataset["ids"]))
 
+    sprint = rnd.dataset_key == "A" and task == "classification" and RELEASE == "0.17"
+    if sprint:
+        from src.models import a_drift_sprint as drift
+        arrival_state, added, arrival_audit = drift.inventory(
+            training_dataset, previous_state, int(rnd.round_index), rnd.frame.get('run_id', ''), parent_checkpoint)
     trainer = OfficialRound()
     validation_groups = (validation_dataset["groups"]
                          if rnd.dataset_key in ("B", "C") else None)
@@ -295,6 +300,12 @@ def train(rnd) -> None:
             idle_threshold=3,
             min_calib_gain=0.005,
         )
+    fresh_sprint = sprint and rnd.round_index > 2 and budget['rule'] == 'a_v1_fresh'
+    quiet_second = sprint and rnd.round_index == 2 and budget['rule'] == 'a_v1_quiet'
+    if fresh_sprint:
+        budget.update(epochs=12, rule='a23_fresh', reason='Fresh rows or stage: request 12 epochs with paired early stopping')
+    if quiet_second:
+        budget.update(lr=.0005, reason='Quiet second round at learning rate 0.0005 with paired selection')
     model_state = {
         "round": rnd.round_index, "stage": stage_id, "dataset": rnd.dataset_key,
         "task": task, "metric": metric_state["metric"],
@@ -319,9 +330,21 @@ def train(rnd) -> None:
         model_options = {"max_tokens": 256, "enable_thinking": False}
     else:
         model_options = {}
+    prompt = _model_prompt(model_state, compact=compact_prompt, ultra_compact=use_v17)
+    if fresh_sprint:
+        prompt = prompt.replace("0-5", "0-12")
     decision, model_text, model_diagnostics = decide_with_receipt(
-        rnd, _model_prompt(model_state, compact=compact_prompt, ultra_compact=use_v17),
+        rnd, prompt,
         budget, history, int(rnd.round_index), **model_options)
+    if decision["epochs"] and (fresh_sprint or quiet_second):
+        model_diagnostics['before_sprint_policy'] = {k: decision[k] for k in ('epochs','lr','source')}
+        if fresh_sprint:
+            decision.update(epochs=12)
+        if quiet_second:
+            decision.update(lr=.0005)
+        changed = any(decision[k] != budget[k] for k in ('action','epochs','lr'))
+        model_diagnostics['changed_rule'] = changed
+        decision['source'] = 'llm' if changed else 'rule'
     audit.write("model_receipt", step=int(rnd.round_index), **model_diagnostics)
     # The host may start with an older state. Recover its spent budget from the
     # platform's round records before assigning the next request.
@@ -335,7 +358,7 @@ def train(rnd) -> None:
             limit=12, reserve_epochs=3, release_round=8,
         )
     else:
-        task_limit = {"A": 28, "B": 25, "C": 13}.get(str(rnd.dataset_key))
+        task_limit = {"A": 96 if sprint else 28, "B": 25, "C": 13}.get(str(rnd.dataset_key))
         if task_limit is not None and decision["epochs"] > max(0, task_limit - prior_spend):
             remaining = max(0, task_limit - prior_spend)
             decision.update(epochs=remaining, action="finetune" if remaining else "none",
@@ -357,6 +380,11 @@ def train(rnd) -> None:
         gate.kill.stopped = True
         gate.kill.reason = old_kill.get("reason") or "latched in a prior round"
     gate.limiter.last = dict(previous_state.get("bounds") or {})
+    # Only the explicitly fixed knob switches to its absolute whitelist bounds.
+    if fresh_sprint or quiet_second:
+        last = dict(gate.limiter.last.get('finetune', {}))
+        last.pop('epochs' if fresh_sprint else 'lr', None)
+        gate.limiter.last['finetune'] = last
     gate.budget.steps = [int(item) for item in (previous_state.get("budget_steps") or [])
                          if isinstance(item, (int, float))]
     if decision["epochs"] > 0:
@@ -402,6 +430,7 @@ def train(rnd) -> None:
                 out_dir=candidate_dir,
                 epochs=int(decision["epochs"]),
                 learning_rate=float(decision["lr"]),
+                **({"arrival_fit": drift.objective(training_dataset["x"], added, arrival_state, arrival_audit)} if sprint else {}),
                 patience=EARLY_STOP_PATIENCE,
                 calibrate_c=calibrate_c,
                 calibrate_b=calibrate_b,
@@ -452,6 +481,8 @@ def train(rnd) -> None:
                             PLATFORM_APP_DIR / "vendor/contest_baselines/c_calibration.py"):
             if source_file.exists():
                 shutil.copyfile(source_file, code_snapshot_dir / source_file.name)
+        if sprint:
+            shutil.copyfile(PLATFORM_APP_DIR / "src/models/a_drift_sprint.py", code_snapshot_dir / "a_drift_sprint.py")
         candidate_receipt = rnd.submit_candidate(
             candidate_dir,
             hypothesis=truncate_utf8(decision["reason"]),
@@ -564,6 +595,9 @@ def train(rnd) -> None:
         "clock_seconds": round(float(previous_state.get("clock_seconds", 0.0))
                                + time.time() - round_started_at, 2),
     }
+    if sprint:
+        arrival_state["parent"] = round_result.checkpoint_sha if promoted else arrival_audit["parent"]
+        next_state[drift.STATE] = arrival_state
     next_round_state_dir = WORKSPACE / f"state-round-{rnd.round_index}"
     shutil.rmtree(next_round_state_dir, ignore_errors=True)
     next_round_state_dir.mkdir(parents=True, exist_ok=True)
@@ -612,6 +646,7 @@ def train(rnd) -> None:
                            "smoothing": round_result.config["weight_smoothing"],
                            "component_cpu_seconds": round_result.config["component_cpu_seconds"],
                        }} if use_paired and round_result is not None else {}),
+                       **({"a23": arrival_audit} if sprint else {}),
                        "accepted": bool(outcome and outcome.get("accepted")),
                        "calibrate_c": bool(round_result and round_result.config.get("calibrate_c")),
                        "calibrate_b": bool(round_result and round_result.config.get("calibrate_b")),
