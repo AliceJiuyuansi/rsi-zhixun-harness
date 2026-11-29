@@ -423,6 +423,12 @@ def train(rnd) -> None:
             log_to_stderr(f"training: epochs={decision['epochs']} lr={decision['lr']} "
                           f"calibrate_c={calibrate_c} calibrate_b={calibrate_b} "
                           f"mode={C_CALIBRATION_MODE if calibrate_c else 'none'}")
+            arrival_options = {}
+            if sprint:
+                # Keep the immutable old-row logits alive until the round finishes.
+                # The trainer loads its own student from the same verified parent.
+                arrival_fit, teacher_logits = drift.objective(training_dataset['x'], added, parent_model, arrival_audit)
+                arrival_options['arrival_fit'] = arrival_fit
             round_result = trainer.continue_round(
                 parent_checkpoint,
                 training_dataset["x"], training_dataset["y"],
@@ -430,7 +436,7 @@ def train(rnd) -> None:
                 out_dir=candidate_dir,
                 epochs=int(decision["epochs"]),
                 learning_rate=float(decision["lr"]),
-                **({"arrival_fit": drift.objective(training_dataset["x"], added, arrival_state, arrival_audit)} if sprint else {}),
+                **arrival_options,
                 patience=EARLY_STOP_PATIENCE,
                 calibrate_c=calibrate_c,
                 calibrate_b=calibrate_b,

@@ -2,7 +2,7 @@
   "schema": 1,
   "release": "0.17",
   "runtime_sha256": {
-    "harness/contest_submission.py": "637b11b0dae268a325282e750472325784a5499e77448bcec98f320441b9bad3",
+    "harness/contest_submission.py": "b684b52f4b3299647dd837718090aa57cfcaadd638ab3f4ee264ecccdb106e6f",
     "harness/harness.py": "3a59638647e3158e68530e5639aab77d38dfb3f7f6704ea601c6e4ec207275a5",
     "scripts/check_release.py": "6a76452a1bd1edd1b61c23619bbb0aaf336efcf401d29abcee28fc7f2f2cf707",
     "src/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -38,7 +38,7 @@
     "vendor/contest_baselines/model.py": "54dab0cb4f08c9749bef0bce337298cefda6894fd9eaeaa862780158f8404739",
     "vendor/contest_baselines/predict.py": "80e6787cd862dfefd85cd6bfcd73b5577dd90e202dd3d5bb9f18a52761807452",
     "vendor/contest_baselines/train.py": "77043a0a944efff434a690fbe4749e9fe5601c38f98e58df116a2ef6ba13ba0a",
-    "src/models/a_drift_sprint.py": "d5c7b45108411e4baa4ae16f0a7c479aff2911582ff6fa3d0cf94fc107e4cc00"
+    "src/models/a_drift_sprint.py": "8374fd27581242cb483aab0965cc34d205f25417eff45c0b25e9d696a59676bd"
   },
   "purpose": "detect mixed or incomplete releases; not a cryptographic signature"
 }
