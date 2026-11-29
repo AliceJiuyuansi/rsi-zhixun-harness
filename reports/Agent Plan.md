@@ -2,14 +2,14 @@
 
 <a id="p1-p2-review"></a>
 
-### 第四次试运行备选实测（GPTastra，待第 23 版结算后一并审议）
+### 第四次试运行备选的离线实测（GPTastra，待第 23 版结算后送审）
 
-P1 通过工程、保持率和成本门槛。两次按 v22 动作回放均在 r9 用尽全部 120 个请求 epoch，r10 跳过训练。v22 官网 r10 用 7 个 epoch 将当轮 F1 从 0.963197 提升至 0.978311。建议按 v23 胜出控制器的实际动作核对尾轮预算，再由 GeminiNeon 裁决是否动用第 4 次试运行。P2 四个同父事件均多跑一个 epoch，选中检查点和预测全部相同，净纠错为零，止损。
+P1 通过已签署的工程和成本门槛。两次按第 22 版动作回放，均在 r9 用尽 120 个**请求** epoch，r10 没有额度更新。第 22 版官网 r10 实跑 7 个 epoch，当轮父到所选模型 F1 从 0.963197 升到 0.978311。建议等第 23 版实际动作和剩余预算回放后，请 GeminiNeon 裁决是否值得用一次官网名额。P2 的四个小增量事件均多跑一个 epoch，选中模型、预测和净正确数均与对照一致，止损。
 
 <details>
 <summary>P1 离线验收与送测复核（完整报告）</summary>
 
-服务器原件 `~/rsi-delivery/route-experiments/v23-p1-budget/REPORT.md`。
+服务器目录 `~/rsi-delivery/route-experiments/v23-p1-budget/`。
 
 # P1 离线验收与送测复核
 
@@ -76,7 +76,7 @@ P1 通过工程、保持率和成本门槛。两次按 v22 动作回放均在 r9
 <details>
 <summary>P2 小批量早停离线验收（完整报告）</summary>
 
-服务器原件 `~/rsi-delivery/route-experiments/v23-p2-patience/REPORT.md`。
+服务器目录 `~/rsi-delivery/route-experiments/v23-p2-patience/`。
 
 # P2 小批量早停离线验收
 
