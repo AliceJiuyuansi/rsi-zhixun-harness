@@ -358,7 +358,7 @@ def train(rnd) -> None:
             limit=12, reserve_epochs=3, release_round=8,
         )
     else:
-        task_limit = {"A": 120 if sprint else 28, "B": 25, "C": 13}.get(str(rnd.dataset_key))
+        task_limit = {"A": 160 if sprint else 28, "B": 25, "C": 13}.get(str(rnd.dataset_key))
         if task_limit is not None and decision["epochs"] > max(0, task_limit - prior_spend):
             remaining = max(0, task_limit - prior_spend)
             decision.update(epochs=remaining, action="finetune" if remaining else "none",
