@@ -303,7 +303,7 @@ def train(rnd) -> None:
     fresh_sprint = sprint and rnd.round_index > 2 and budget['rule'] == 'a_v1_fresh'
     quiet_second = sprint and rnd.round_index == 2 and budget['rule'] == 'a_v1_quiet'
     if fresh_sprint:
-        budget.update(epochs=12, rule='a23_fresh', reason='Fresh rows or stage: request 12 epochs with paired early stopping')
+        budget.update(epochs=20, rule='a23_fresh', reason='Fresh rows or stage: request 20 epochs with paired early stopping')
     if quiet_second:
         budget.update(lr=.0005, reason='Quiet second round at learning rate 0.0005 with paired selection')
     model_state = {
@@ -332,14 +332,14 @@ def train(rnd) -> None:
         model_options = {}
     prompt = _model_prompt(model_state, compact=compact_prompt, ultra_compact=use_v17)
     if fresh_sprint:
-        prompt = prompt.replace("0-5", "0-12")
+        prompt = prompt.replace("0-5", "0-20")
     decision, model_text, model_diagnostics = decide_with_receipt(
         rnd, prompt,
         budget, history, int(rnd.round_index), **model_options)
     if decision["epochs"] and (fresh_sprint or quiet_second):
         model_diagnostics['before_sprint_policy'] = {k: decision[k] for k in ('epochs','lr','source')}
         if fresh_sprint:
-            decision.update(epochs=12)
+            decision.update(epochs=20)
         if quiet_second:
             decision.update(lr=.0005)
         changed = any(decision[k] != budget[k] for k in ('action','epochs','lr'))
@@ -358,7 +358,7 @@ def train(rnd) -> None:
             limit=12, reserve_epochs=3, release_round=8,
         )
     else:
-        task_limit = {"A": 96 if sprint else 28, "B": 25, "C": 13}.get(str(rnd.dataset_key))
+        task_limit = {"A": 120 if sprint else 28, "B": 25, "C": 13}.get(str(rnd.dataset_key))
         if task_limit is not None and decision["epochs"] > max(0, task_limit - prior_spend):
             remaining = max(0, task_limit - prior_spend)
             decision.update(epochs=remaining, action="finetune" if remaining else "none",
