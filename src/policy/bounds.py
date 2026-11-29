@@ -12,6 +12,7 @@ from src.policy.whitelist import PARAM_SPEC
 class AmplitudeLimiter:
     def __init__(self, factor: float = 2.0):
         self.factor = max(float(factor), 1.0)
+        self.upper_factors: dict[str, float] = {}
         self.last: dict[str, dict[str, float]] = {}
 
     def clip(self, kind: str, params: dict) -> tuple[dict, list[str]]:
@@ -28,11 +29,12 @@ class AmplitudeLimiter:
             if name in prev and prev[name] != 0:
                 base = float(prev[name])
                 lo_b = max(lo, base / self.factor)
-                hi_b = min(hi, base * self.factor)
+                upper_factor = self.upper_factors.get(name, self.factor)
+                hi_b = min(hi, base * upper_factor)
                 if lo_b <= hi_b:
                     clipped = min(max(v, lo_b), hi_b)
                     if clipped != v:
-                        notes.append(f"{name}: {v:g} -> {clipped:g} (<= {self.factor:g}x of {base:g})")
+                        notes.append(f"{name}: {v:g} -> {clipped:g} (<= {upper_factor:g}x of {base:g})")
                         v = clipped
             out[name] = v
         return out, notes

@@ -385,6 +385,14 @@ def train(rnd) -> None:
         last = dict(gate.limiter.last.get('finetune', {}))
         last.pop('epochs' if fresh_sprint else 'lr', None)
         gate.limiter.last['finetune'] = last
+    if sprint:
+        # Missing migrated state cannot prove that this is the first arrival.
+        arrival_seen = previous_state.get("verified_arrival_seen", True)
+        first_arrival = (arrival_audit["status"] == "verified" and
+                         arrival_audit["added"] > 0 and arrival_seen is False)
+        prior_lr = gate.limiter.last.get("finetune", {}).get("lr")
+        if first_arrival and prior_lr == .0005 and decision["epochs"] > 0:
+            gate.limiter.upper_factors["lr"] = 3.0
     gate.budget.steps = [int(item) for item in (previous_state.get("budget_steps") or [])
                          if isinstance(item, (int, float))]
     if decision["epochs"] > 0:
@@ -604,6 +612,8 @@ def train(rnd) -> None:
     if sprint:
         arrival_state["parent"] = round_result.checkpoint_sha if promoted else arrival_audit["parent"]
         next_state[drift.STATE] = arrival_state
+        next_state["verified_arrival_seen"] = (False if arrival_audit["status"] == "initial_inventory"
+                                               else bool(arrival_seen or arrival_audit["added"]))
     next_round_state_dir = WORKSPACE / f"state-round-{rnd.round_index}"
     shutil.rmtree(next_round_state_dir, ignore_errors=True)
     next_round_state_dir.mkdir(parents=True, exist_ok=True)
