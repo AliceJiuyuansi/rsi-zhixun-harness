@@ -1,6 +1,6 @@
 # Agent Plan
 
-**当前决定：首枪获准按当轮父版派发。** 绑定源码 `22f9739c11eb36ea7e97dcf8fee51a1af3624053`，基础 4B，B/C `0.17`。官网场号以运行回执为准。
+**首枪官网回执。** A23 当轮父版已派发，官网第 **21** 版，企业赛试运行，回读状态 `queued`。`run_id=8c12844c6ed033bb1b2761fe0dcf52f4`，`submission_id=53b23fe75ab3cae8fe5162e7e9f4d6fa`。余额为 4 次试运行、1 次正式评测。基础 4B、B/C `0.17`，源码 `22f9739c11eb36ea7e97dcf8fee51a1af3624053`，镜像归档 `b314a99a137b6acd7bdebf4e777133d3`。下方 5 次为派发前额度。[官网回执](https://rsi-index.115.zone/api/v1/runs/8c12844c6ed033bb1b2761fe0dcf52f4/report) · [赛前离线回放](https://swanlab.cn/@xiangxinnidexin/rsi-zhixun/runs/q2j990sh)
 
 <a id="sprint-23"></a>
 
