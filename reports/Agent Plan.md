@@ -116,7 +116,7 @@ v23 端到端相对 v22 变化 +121.095940 秒。排队区间上下界与原始�
 
 ## 同场赛后 SwanLab
 
-同场匿名回读待核验。
+匿名盘点 19 场，场号、提交和官网回执 SHA-256 共同命中 1 场。已逐点读回 19 条曲线、190 点，其中 185 点精确相等。30 轮血缘与官网对应。仅训练秒数字段接受一个浮点 ULP，官网 2105.1217409037054，公开读回 2105.121740903705。[同场曲线](https://swanlab.cn/@xiangxinnidexin/rsi-zhixun/runs/yki9l1b9/chart) · [独立匿名回读](public-reconciliation.json)。
 
 [官网提交、提供方采样映射与文档核验](dispatch-verification.json) · [v23 官网回执](candidate-response.json) · [v22 官网回执](baseline-response.json) · [v19 官网回执](first-response.json) · [SHA-256 清单](SHA256SUMS)。
 
