@@ -1,5 +1,7 @@
 # 智训引擎现场赛 · v4 信号接口
 
+组合实验 `lab60_bgas` 和 `lab60_brisk` 分别把 `lab60_f50` 的 B 初始校正与 `lab60_gas`、`lab60_risk` 的 C 气路估计配对。见[组合实验记录](records/lab60_combo.md)。运行 `python finals/test_combo.py` 对照独立模型，运行 `python finals/test_field_gas.py` 检查气路异常回退。
+
 本实验分支以 `lora_ver8` 为基准，分别构建 `lab60_risk`、`lab60_gas`、`lab60_f50`。各包的源文件以 [packages.json](packages.json) 同名条目为准。运行 `python finals/package.py all` 后在 `finals/dist` 执行 `sha256sum --check ../SHA256SUMS`。三项实验共用 [lv4 微调记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。具体改动和验证限制见[单因素实验记录](records/lab60_field.md)。
 
 当前开发版本为 [lora_ver8](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。

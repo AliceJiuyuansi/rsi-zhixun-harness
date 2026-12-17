@@ -12,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 PACKAGES = json.loads((ROOT / 'packages.json').read_text())
-VARIANTS = ('lab60_risk', 'lab60_gas')
+VARIANTS = ('lab60_risk', 'lab60_gas', 'lab60_brisk', 'lab60_bgas')
 
 
 @contextmanager
@@ -28,7 +28,8 @@ def candidate(name):
 
     with patch.dict(sys.modules), patch.object(sys, 'path', [str(ROOT / 'src'), *sys.path]):
         load('signals')
-        yield load('c_inverse'), load('drift'), load('baselines.model').Model
+        gas = load('c_inverse') if 'src/c_inverse.py' in PACKAGES[name] else None
+        yield gas, load('drift'), load('baselines.model').Model
 
 
 def flights(n):
@@ -88,7 +89,7 @@ class FieldGasTest(unittest.TestCase):
                 model = drift.fit(parent, train, spec)
                 thermal = deepcopy(model)
                 inverse = thermal.meta['signal_v5'].pop('inverse_c')
-                self.assertEqual('disagreement_scale' in inverse, name == 'lab60_risk')
+                self.assertEqual('disagreement_scale' in inverse, name.endswith('risk'))
                 clean = model.predict(train['x'])
                 samples[-1, 17, 9] = 0
                 mixed = training()
