@@ -1,5 +1,7 @@
 # 智训引擎现场赛 · v4 信号接口
 
+本分支的轴承偏差对照为 [lab60_f50](records/lab60_f50.md)。运行 `python finals/package.py lab60_f50` 构建。逐文件映射见 [packages.json](packages.json)，完整摘要见 [SHA256SUMS](SHA256SUMS)。
+
 当前开发版本为 [lora_ver8](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
 [lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
