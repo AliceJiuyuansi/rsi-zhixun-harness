@@ -1,0 +1,2 @@
+protocol = "contest.harness.package.v1"
+environment = "pi-slim-v1"

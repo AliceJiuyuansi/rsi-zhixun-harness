@@ -1,0 +1,6 @@
+dist/
+generated/
+*.npz
+*.jsonl
+*.zip
+.env*

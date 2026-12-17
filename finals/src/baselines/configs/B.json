@@ -1,0 +1,1 @@
+{"batch_size":128,"classes":[],"epochs":25,"hidden":12,"learning_rate":0.003,"profile":"B","seed":42,"target_definition":"IMS: sum min(10, elapsed minutes) over remaining adjacent observations until the run ends; last observed snapshot has value 0","target_unit":"minutes","task":"regression"}

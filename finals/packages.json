@@ -1,0 +1,77 @@
+{
+  "lora_ver3_2": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "src/contest_submission.py",
+    "src/decision.py": "src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/residual.py": "src/residual.py",
+    "src/choices.py": "src/choices.py",
+    "src/selector.py": "src/selector.py",
+    "src/task_a.py": "src/task_a.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py"
+  },
+  "qwen-harness-v2-signal-v4": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/qwen/src/contest_submission.py",
+    "src/decision.py": "variants/qwen/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/experiments.py": "src/experiments.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "variants/qwen/src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py"
+  },
+  "lora_ver1-signal-v4": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver1/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver1/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/residual.py": "variants/lora_ver1/src/residual.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "variants/lora_ver1/src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py"
+  },
+  "lora_ver2-full-signal-v4": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver2/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver2/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/residual.py": "variants/lora_ver2/src/residual.py",
+    "src/choices.py": "src/choices.py",
+    "src/selector.py": "src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "variants/lora_ver2/src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py"
+  },
+  "lora_ver3-signal-v4": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver3/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver2/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/residual.py": "src/residual.py",
+    "src/choices.py": "src/choices.py",
+    "src/selector.py": "src/selector.py",
+    "src/task_a.py": "src/task_a.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py"
+  },
+  "starter-test-signal-v4": {
+    "harness.toml": "harness.toml",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/configs/A.json": "src/baselines/configs/A.json",
+    "src/baselines/configs/B.json": "src/baselines/configs/B.json",
+    "src/baselines/configs/C.json": "src/baselines/configs/C.json",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "variants/qwen/src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/train.py": "src/baselines/train.py",
+    "src/contest_submission.py": "variants/starter/src/contest_submission.py"
+  }
+}

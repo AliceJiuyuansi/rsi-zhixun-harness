@@ -1,0 +1,1 @@
+{"batch_size":32,"classes":[],"epochs":5,"hidden":12,"learning_rate":0.003,"profile":"C","seed":42,"task":"regression"}

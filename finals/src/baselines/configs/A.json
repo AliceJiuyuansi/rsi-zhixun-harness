@@ -1,0 +1,1 @@
+{"balance_classes":true,"batch_size":128,"classes":["Normal","Inner","Ball","Outer"],"epochs":10,"hidden":12,"learning_rate":0.003,"profile":"A","seed":42,"task":"classification"}
