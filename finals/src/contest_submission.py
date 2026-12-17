@@ -1,4 +1,4 @@
-"""Gated residual workspace v2 training and inference."""
+"""One signal readout per round, with same-split and host acceptance gates."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -10,10 +10,9 @@ import time
 from baselines.model import Model, checkpoint_digest
 from baselines.predict import predict as infer
 import decision as d
-import evidence
-import residual as r
+from baselines.data import json_value, sha256, MAX_BYTES
+import signals
 import selector as sel
-import choices
 import numpy as np
 
 
@@ -40,7 +39,7 @@ def predict(sample, model_dir):
     return out
 
 
-MODE = "reuse"
+MODE = "signal"
 
 
 class Session:
@@ -52,7 +51,9 @@ class Session:
         self.history = rnd.history()
         self.state, self.recent = d.remember(rnd, root, self.history)
         (name,) = [p for p in rnd.parent.descriptor["checkpoint_paths"] if p.endswith(".npz")]
-        self.parent = Model.load(rnd.parent.path(name))
+        path = rnd.parent.path(name)
+        self.parent = Model.load(path)
+        self.checkpoint = checkpoint_digest(path)
         self.meta = self.parent.meta
         self.metric = rnd.task.get("metric")
         self.sign = 1 if rnd.task.get("metric_direction") == "higher" else -1
@@ -87,70 +88,38 @@ class Session:
             or (self.metric, contract.get("metric_direction")) != expected
         ):
             raise ValueError(f"task contract mismatch for {self.rnd.dataset_key}")
-        try:
-            train, val = evidence.load_splits(
-                self.parent, self.rnd.data.train_path, self.rnd.data.validation_path
-            )
-            self.report.update(train_sha256=train["sha256"], validation_sha256=val["sha256"])
-            history = [
-                e
-                for e in self.recent
-                if e.get("train") == train["sha256"] and e.get("projection") == val["sha256"]
-            ]
-            seconds = (
-                max(0, int(self.deadline - time.monotonic())) if math.isfinite(self.deadline) else None
-            )
-            with np.errstate(over="raise", invalid="raise", divide="raise"):
-                stalls = 0
-                for entry in reversed(history):
-                    if entry.get("accepted"):
-                        break
-                    stalls += 1
-                opts = choices.menu(self.parent, len(train["y"]), stalls)
-                obs = sel.state(
-                    self.parent,
-                    train,
-                    val,
-                    history,
-                    self.rnd.round_index,
-                    stalls,
-                    opts,
-                    seconds,
-                    self.rnd.frame.get("rounds_per_dataset", 10),
-                )
-                d.encode(obs)
-        except (ValueError, OSError, ArithmeticError, np.linalg.LinAlgError) as exc:
-            # Never turn a schema/decoder failure into a successful zero-candidate round.
-            stage = "observation" if "train_sha256" in self.report else "public split decoding"
-            raise RuntimeError(f"{self.rnd.dataset_key} round {self.rnd.round_index}: {stage} failed ({type(exc).__name__})") from exc
-        self.before = evidence.score(self.parent, val)[self.metric]
-        if self.meta["profile"] == "A":
-            import task_a
-            opts, obs = task_a.configure(self.parent, train, opts, obs)
-            if "pair_rule" not in obs and MODE in ("gated", "reuse"):
-                obs = sel.narrow(obs)
-        elif self.meta["profile"] == "C":
-            import task_c
-            opts, obs = task_c.configure(
-                self.parent, train, opts, obs, self.recent, self.report["parent_sha256"]
-            )
-            self.report.update(c_policy=obs["c_policy"], allowed=list(obs["choices"]))
-        elif MODE in ("gated", "reuse"):
-            obs = sel.narrow(obs)
+        data = self.rnd.data
+        train = val = None
+        cached = self.cached_measurement(data)
+        if cached:
+            parent_score, val_n = cached["metrics"], cached["val_n"]
+            self.report.update(train_sha256=cached["train"], validation_sha256=cached["val"],
+                               reused_measurement=True)
+        else:
+            train, val = signals.splits(self.meta, data, self.state)
+            self.report.update(train_sha256=train["sha256"], validation_sha256=val["sha256"],
+                               cache_hits=train["cache_hits"] + val["cache_hits"])
+            parent_score = signals.measure(self.parent, val)
+            val_n = len(val["y"])
+        self.before = parent_score[self.metric]
+        opts, obs = signals.menu(self.meta, self.report["train_sha256"], parent_score,
+                                 self.recent, self.rnd.round_index)
+        obs = sel.small(obs)
+        self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
         choice, why = sel.choose(self.rnd, obs, self.calls)
         self.report.update(
             before=self.before,
             choice=choice,
-            baseline=opts["A0"],
+            baseline=signals.PLANS[self.meta["profile"]]["A0"],
             fallback_reason=why,
             gain_vs_fixed=None,
             gain_vs_rule=None,
             gain_vs_base_qwen=None,
             gain_vs_official_pi=None,
-            val_n=len(val["y"]),
+            val_n=val_n,
             proposed=self.calls[0]["raw"],
-            intervention=choice != "A0" and not why,
+            intervention=opts[choice] is not None and not why,
         )
         self.hypothesis = f"检验 {choice} 对 {self.metric} 的影响，只有严格改善才晋升"
         if self.near_deadline():
@@ -159,32 +128,42 @@ class Session:
         if opts[choice] is None:
             return self.finish("hold", "模型选择跳过续训")
         key = choice
-        if MODE == "reuse":
+        if self.metric == "macro_f1" and self.before == 1.0:
+            self.report["intervention"] = False
+            return self.finish("ceiling_hold", "当前验证 Macro-F1 已达上限，保留父模型")
+        if self.history:
             source = self.previous_rejection(key, opts[key])
             if source is not None:
                 self.report.update(reused_rejection_round=source, intervention=False, gain_vs_parent=None)
                 return self.finish(
                     "duplicate_hold", f"第 {source} 轮相同父件、数据和参数已实测未改善，跳过重复训练"
                 )
+        if train is None:
+            train, val = signals.splits(self.meta, data, self.state)
+            if (train["sha256"], val["sha256"]) != (self.report["train_sha256"], self.report["validation_sha256"]):
+                raise ValueError("public splits changed during decision")
+            self.report["cache_hits"] = train["cache_hits"] + val["cache_hits"]
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
-                trial = task_c.trial if self.meta["profile"] == "C" else r.trial
-                child, result = trial(self.parent, train, val, opts[key], self.near_deadline)
-                result.update(
-                    source=self.calls[0]["call_id"] if not why else "fallback",
-                    gain=r.gain(self.metric, result["value"], self.before),
-                    val=evidence.score(child, val),
-                )
+                child = signals.fit(self.parent, train, opts[key])
+                measured = signals.measure(child, val)
+                value = measured[self.metric]
+                result = dict(spec=opts[key], steps=2 if self.meta["profile"] == "C" else 1,
+                              update_kind="linear_solve", value=value, val=measured,
+                              source=self.calls[0]["call_id"] if not why else "fallback",
+                              gain=self.gain(value))
                 d.encode(result)
             self.results[key] = result
             self.report["gain_vs_parent"] = result["gain"]
         except TimeoutError:
             return self.finish("budget_hold", "训练时间不足，撤销未完成候选")
-        except (ArithmeticError, ValueError, OSError) as exc:
+        except (ArithmeticError, ValueError, OSError, np.linalg.LinAlgError) as exc:
             self.results[key] = dict(error=type(exc).__name__, spec=opts[key])
             return self.finish("training_hold", "候选训练失败，保留父件")
         if result["gain"] <= 0:
             return self.finish("hold", "候选未超过同验证集父件")
+        if not signals.guard(parent_score, measured):
+            return self.finish("worst_hold", "平均指标改善，但最差分组损失扩大，保留父模型")
         if self.near_deadline():
             return self.finish("budget_hold", "上传余量不足")
         try:
@@ -196,6 +175,32 @@ class Session:
         except (ValueError, OSError) as exc:
             return self.finish("training_hold", "候选保存失败 " + type(exc).__name__)
         return self.submit(key)
+
+    def cached_measurement(self, data):
+        # A successful measurement belongs to this exact checkpoint and both public files.
+        path = self.state / "measured.json"
+        if not path.is_file() or path.stat().st_size > 8192:
+            return None
+        try:
+            doc = json_value(path.read_bytes())
+            if doc["checkpoint"] != self.checkpoint or doc["policy"] != d.VERSION:
+                return None
+            for key, src in (("train", data.train_path), ("val", data.validation_path)):
+                src = Path(src)
+                if src.is_symlink() or not src.is_file() or src.stat().st_size > MAX_BYTES:
+                    return None
+                if sha256(src.read_bytes()) != doc[key]:
+                    return None
+            if doc["val_n"] > 0 and math.isfinite(doc["metrics"][self.metric]):
+                return doc
+        except (KeyError, TypeError, ValueError, OSError):
+            pass
+        return None
+
+    def gain(self, value):
+        if self.sign == 1:
+            return value - self.before
+        return (self.before - value) / max(self.before, 1e-9)
 
     def previous_rejection(self, key, spec):
         # Compare the full native report, never its rounded prompt or compact state.
@@ -227,7 +232,7 @@ class Session:
                 and math.isfinite(value)
                 and type(trial.get("steps")) is int
                 and trial["steps"] > 0
-                and r.gain(self.metric, value, self.before) <= 0
+                and self.gain(value) <= 0
             ):
                 return n
         return None
@@ -295,6 +300,11 @@ class Session:
         change = f"{outcome}，已完成候选的更新步数 {attempted_steps}，保留父模型"
         if key != "P":
             change = f"采用 {key} {d.encode(self.results[key]['spec'])}"
+        selected = self.results.get(key, {})
+        receipt = dict(policy=d.VERSION, checkpoint=selected.get("sha256", self.checkpoint),
+                       train=self.report["train_sha256"], val=self.report["validation_sha256"],
+                       val_n=self.report["val_n"], metrics=selected.get("val", self.report["parent_metrics"]))
+        (self.state / "measured.json").write_text(d.encode(receipt), encoding="utf-8")
         self.report["state_saved"] = not self.near_deadline() and d.save(
             self.rnd, self.state, self.recent, self.report
         )

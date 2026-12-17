@@ -2,8 +2,7 @@
 
 import hashlib, json
 from baselines.data import json_value
-import choices as c
-import residual as r
+
 
 SYSTEM = (
     '只输出一个JSON对象，例如{"choice":"A0"}。从给出的候选中只选一项，兼顾十轮最终表现、稳定性和成本。'
@@ -42,6 +41,8 @@ def parse(raw, allowed):
 
 
 def state(m, t, v, h, i, stalls, opts=None, seconds=None, total=10):
+    import choices as c
+    import residual as r
     key = r.metric(m)
     score = r.score(m, v)
     tr = r.score(m, t)[key]
@@ -156,11 +157,17 @@ def narrow(obs):
 def choose(rnd, obs, calls):
     import time
 
-    msg = messages(obs)
+    if "signal" in obs:
+        system = '只输出{"choice":"候选编号"}，从choices选一项。A提高F1，B/C降低RMSE，A8保留。'
+        msg = [dict(role="system", content=system), dict(role="user", content=dump(obs))]
+    else:
+        msg = messages(obs)
     start = time.monotonic()
     reply = rnd.model(msg, max_tokens=min(40, rnd.max_output_tokens), temperature=0, enable_thinking=False)
     raw = reply.text
     choice, why = parse(raw, obs["choices"])
+    if why and "signal" in obs:
+        choice = next(iter(obs["choices"]))
     if why and "c_policy" in obs:
         choice = obs["c_policy"]["default"]
     usage = reply.response.get("usage") or {}

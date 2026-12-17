@@ -13,7 +13,7 @@ import numpy as np
 
 
 def predict(model, inputs):
-    paths, values = flatten(inputs)
+    paths, values = flatten(inputs, extend="signal_v5" in model.meta)
     if paths != model.meta["paths"]:
         raise ValueError("prediction feature schema differs from checkpoint")
     output = model.predict(np.asarray([values], dtype=np.float64))[0]

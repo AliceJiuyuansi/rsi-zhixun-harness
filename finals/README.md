@@ -1,24 +1,33 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前开发版本为 [lora_ver4](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver5](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
-[本版 LoRA 训练记录与配对结果](records/lv4-abc-cmix-r16-e3-s417-01.md) · 95 条监督样本，36 次更新。16 个留出状态中动作命中由 5 次增至 10 次。内部单轮验收结果显示 C 改善、B 持平、A 回退，不代表正式成绩。提交时须单独绑定实际的持久化 Sampler。
+[lora_ver5 两轮对照与限制](records/lora_ver5.md) · 本版复用下方持久化权重。训练动作代码以各版本的菜单为准，不能跨版本解释。
+
+[lora_ver4 LoRA 训练记录与配对结果](records/lv4-abc-cmix-r16-e3-s417-01.md) · 95 条监督样本，36 次更新。16 个留出状态中动作命中由 5 次增至 10 次。内部单轮验收结果显示 C 改善、B 持平、A 回退，不代表正式成绩。提交时须单独绑定实际的持久化 Sampler。
 
 ## 选择版本
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver5` | A 频带和平方信号谱分类，B 对数频带回归，C 飞行工况修正与核回归。最差组验收与跨轮缓存 |
 | `lora_ver4` | 保留 A、B 的决策逻辑。为 C 新增 P8 普通采样、L1 小步更新和 D1 偏差修正，并跨阶段记住动作成败 |
-| `lora_ver3_2` | 上一发布版。A 保留 Ball/Outer 候选，B、C 延续原策略。数据解码失败显式报错，记录已完成的训练步数 |
+| `lora_ver3_2` | 历史对照。A 保留 Ball/Outer 候选，B、C 延续原策略。数据解码失败显式报错，记录已完成的训练步数 |
 | `qwen-harness-v2-signal-v4` | 原始 Qwen Harness 对照，只替换输入解码器 |
 | `starter-test-signal-v4` | 现场赛起始示例 |
 | `lora_ver1-signal-v4` | 第一版残差策略 |
 | `lora_ver2-full-signal-v4`、`lora_ver2-gated-signal-v4`、`lora_ver2-reuse-signal-v4` | 第二版三种候选策略 |
 | `lora_ver3-signal-v4`、`lora_ver3_1-signal-v4` | 第三版历史对照。原有差异仅涉及输入处理，统一解码后两包内容相同 |
 
-[版本映射](packages.json)按文件选择共享实现或 variants 下的历史实现。v2 的 gated、reuse 从 full 切换 MODE，v3_1 与 v3 复用同一映射。所有版本共用官方 v4 的 [data.py](src/baselines/data.py)。保留历史版本的候选和错误处理逻辑，排查新问题优先使用主版本。
+[版本映射](packages.json)按文件选择共享实现或 variants 下的历史实现。v2 的 gated、reuse 从 full 切换 MODE，v3_1 与 v3 复用同一映射。所有版本使用 v4 协议。历史版本通过 variants 固定解码实现。保留历史版本的候选和错误处理逻辑，排查新问题优先使用主版本。
 
-## C 的候选和记忆
+## lora_ver5 的决策和验收
+
+首轮由大模型决定岭惩罚或核宽度，数据变化后重新给出可执行菜单。同一数据上排除父件已经执行过的参数，允许 A8 保留。动作越界时回退到菜单首项并记录原因。每轮必须真实调用模型，最多执行一组配置。模型是否实际选中以回执为准。已达 F1 上限的父件不再重复拟合。
+
+A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组。候选须改善总指标，且最差类别召回下降不超过 2 个百分点或最高组 RMSE 上升不超过 2%。主机回执仍可否决。分组仅用于验收，不参与参数拟合。预测不读取状态缓存。
+
+## lora_ver4 的 C 候选和记忆
 
 每轮最多训练一个候选。P8 使用原始样本、8 遍、学习率 0.003、批量 64，取最终权重。L1 使用原始样本、3 遍、学习率 0.00075。D1 使用 3 遍和学习率 0.001，根据当前验证偏差方向，在训练集选取同方向误差较大的样本，最多追加 20%。同一父件候选失败后轮换方法。跨阶段摘要只保留最近三次动作、相对其各自父件的增益、采纳状态和偏差方向。严格增益验收仍只在本轮验证集上进行。旧模型或越界动作按本轮菜单回退，记录回退原因，不计为有效模型选项。
 
@@ -27,8 +36,9 @@
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver4
+python finals/package.py lora_ver5
 python finals/test_v4.py
+python finals/test_v5.py /path/to/v4 /path/to/checkpoints
 python finals/package.py all
 (cd finals/dist && sha256sum -c ../SHA256SUMS)
 python finals/check_inputs.py /path/to/v4 /path/to/checkpoints

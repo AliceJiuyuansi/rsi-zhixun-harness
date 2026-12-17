@@ -169,6 +169,9 @@ class Model:
         return epoch_losses
 
     def predict(self, x):
+        if "signal_v5" in self.meta:
+            from signals import predict_head
+            return predict_head(self.meta, x)
         _, logits = self.forward(self.normalized(x))
         if self.meta["task"] == "classification":
             logits -= logits.max(axis=1, keepdims=True)

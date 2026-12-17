@@ -60,9 +60,10 @@ def decode_signal(inputs):
     return signal
 
 
-def signal_features(inputs):
+def signal_features(inputs, signal=None):
     """Replace this baseline with your own signal processing for training and prediction."""
-    signal = decode_signal(inputs)
+    if signal is None:
+        signal = decode_signal(inputs)
     if signal.ndim == 2:
         n = inputs["sample_count"]
         if type(n) is not int or n < len(signal):
@@ -86,7 +87,7 @@ def signal_features(inputs):
     return result
 
 
-def flatten(inputs):
+def flatten(inputs, *, extend=False, stats=None):
     paths, values = [], []
     def visit(value, path, depth):
         if depth > 16:
@@ -105,14 +106,21 @@ def flatten(inputs):
         else:
             raise ValueError("model inputs must contain finite numeric features only")
     if isinstance(inputs, dict) and ("cwru_f64le" in inputs or "ims_i16le_planes" in inputs or "flight_f64le" in inputs):
-        inputs = signal_features(inputs)
+        signal = decode_signal(inputs)
+        inputs = signal_features(inputs, signal)
+    elif extend:
+        raise ValueError("expected v4 waveform")
+
     visit(inputs, [], 0)
     if not values or len(values) > 4096:
         raise ValueError("expected 1..4096 numeric features")
+    if extend:
+        from signals import features
+        values.extend(features(signal, stats))
     return paths, values
 
 
-def read_dataset(path, task, classes=None, expected_paths=None):
+def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False, stats=None, cache=None):
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
@@ -120,6 +128,18 @@ def read_dataset(path, task, classes=None, expected_paths=None):
     ids, features, targets = [], [], []
     seen = set()
     paths = expected_paths
+    # A cache entry is reusable only for the exact same public row and schema.
+    # Never use hashes, labels, IDs or row positions as predictive features.
+    old, keys = {}, []
+    if cache is not None and cache.is_file():
+        try:
+            with np.load(cache, allow_pickle=False) as saved:
+                matrix, hashes = saved["x"], saved["hashes"]
+                if matrix.shape == (len(hashes), 136) and np.isfinite(matrix).all():
+                    old = dict(zip(hashes.astype(str).tolist(), matrix))
+        except (OSError, KeyError, ValueError, EOFError):
+            old = {}
+    hits = 0
     for number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -129,7 +149,13 @@ def read_dataset(path, task, classes=None, expected_paths=None):
         identity = row["id"]
         if not isinstance(identity, str) or not identity or identity in seen:
             raise ValueError(f"line {number}: sample IDs must be nonempty and unique")
-        current_paths, values = flatten(row["inputs"])
+        if cache is not None:
+            keys.append(hashlib.sha256(line.encode()).hexdigest())
+        if keys and keys[-1] in old:
+            current_paths, values = paths, old[keys[-1]]
+            hits += 1
+        else:
+            current_paths, values = flatten(row["inputs"], extend=extend, stats=stats)
         if paths is None:
             paths = current_paths
         if current_paths != paths:
@@ -148,6 +174,9 @@ def read_dataset(path, task, classes=None, expected_paths=None):
         ids.append(identity); seen.add(identity); features.append(values); targets.append(target)
     if not ids:
         raise ValueError("dataset is empty")
-    return {"ids": ids, "x": np.asarray(features, dtype=np.float64),
+    matrix = np.asarray(features, dtype=np.float64)
+    if cache is not None and hits != len(ids):
+        np.savez(cache, hashes=np.array(keys, dtype="S64"), x=matrix)
+    return {"ids": ids, "x": matrix, "cache_hits": hits,
             "y": np.asarray(targets, dtype=np.int64 if task == "classification" else np.float64),
             "paths": paths, "sha256": sha256(raw)}

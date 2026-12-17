@@ -13,7 +13,6 @@ sys.path.insert(0, str(ROOT / "src"))
 from baselines.data import read_dataset
 from baselines.model import Model
 import choices
-import decision
 import evidence
 import residual
 import selector
@@ -135,7 +134,7 @@ if __name__ == "__main__":
     parser.add_argument("dest", type=Path)
     args = parser.parse_args()
     args.dest.mkdir(parents=True, exist_ok=False)
-    info = dict(source="v4 public/train.jsonl only", files={}, counts={}, policy=decision.VERSION)
+    info = dict(source="v4 public/train.jsonl only", files={}, counts={}, policy="lora_ver4")
     rows, seen, parents = [], set(), {}
     for k in "ABC":
         config = json.loads((ROOT / "src/baselines/configs" / (k+".json")).read_text())
