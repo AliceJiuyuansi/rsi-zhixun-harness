@@ -12,6 +12,7 @@ from baselines.predict import predict as infer
 import decision as d
 from baselines.data import json_value, sha256, MAX_BYTES
 import signals
+import drift
 import selector as sel
 import numpy as np
 
@@ -79,6 +80,12 @@ class Session:
     def near_deadline(self):
         return time.monotonic() + 2.0 >= self.deadline
 
+    def read_splits(self, data):
+        if self.meta["profile"] == "A":
+            return signals.splits(self.meta, data, self.state)
+        self.transfer_data = drift.splits(self.parent, data, self.state)
+        return self.transfer_data
+
     def run(self):
         contract = self.rnd.task
         expected = ("macro_f1", "higher") if self.meta["task"] == "classification" else ("rmse", "lower")
@@ -96,14 +103,20 @@ class Session:
             self.report.update(train_sha256=cached["train"], validation_sha256=cached["val"],
                                reused_measurement=True)
         else:
-            train, val = signals.splits(self.meta, data, self.state)
+            train, val = self.read_splits(data)
             self.report.update(train_sha256=train["sha256"], validation_sha256=val["sha256"],
                                cache_hits=train["cache_hits"] + val["cache_hits"])
             parent_score = signals.measure(self.parent, val)
             val_n = len(val["y"])
         self.before = parent_score[self.metric]
-        opts, obs = signals.menu(self.meta, self.report["train_sha256"], parent_score,
-                                 self.recent, self.rnd.round_index)
+        if self.meta["profile"] == "A":
+            opts, obs = signals.menu(self.meta, self.report["train_sha256"], parent_score,
+                                     self.recent, self.rnd.round_index)
+        else:
+            added = cached.get("new_train", 0) if cached else int(train["new"].sum())
+            self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
+            opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
+                                   self.recent, self.rnd.round_index, added)
         obs = sel.small(obs)
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
@@ -122,6 +135,8 @@ class Session:
             intervention=opts[choice] is not None and not why,
         )
         self.hypothesis = f"检验 {choice} 对 {self.metric} 的影响，只有严格改善才晋升"
+        if self.report.get("new_train"):
+            self.hypothesis = f"检验 {choice} 能否改善新增数据并控制总体和最差分组误差"
         if self.near_deadline():
             self.report["fallback_reason"] = "time_reserve"
             return self.finish("budget_hold", "预算不足以安全完成训练，保留父件")
@@ -139,17 +154,19 @@ class Session:
                     "duplicate_hold", f"第 {source} 轮相同父件、数据和参数已实测未改善，跳过重复训练"
                 )
         if train is None:
-            train, val = signals.splits(self.meta, data, self.state)
+            train, val = self.read_splits(data)
             if (train["sha256"], val["sha256"]) != (self.report["train_sha256"], self.report["validation_sha256"]):
                 raise ValueError("public splits changed during decision")
             self.report["cache_hits"] = train["cache_hits"] + val["cache_hits"]
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 child = signals.fit(self.parent, train, opts[key])
+                self.child = child
                 measured = signals.measure(child, val)
+                update = train.get("projected", False)
                 value = measured[self.metric]
-                result = dict(spec=opts[key], steps=2 if self.meta["profile"] == "C" else 1,
-                              update_kind="linear_solve", value=value, val=measured,
+                result = dict(spec=opts[key], steps=2 if not update and self.meta["profile"] == "C" else 1,
+                              update_kind="median_residual" if update else "linear_solve", value=value, val=measured,
                               source=self.calls[0]["call_id"] if not why else "fallback",
                               gain=self.gain(value))
                 d.encode(result)
@@ -160,8 +177,12 @@ class Session:
         except (ArithmeticError, ValueError, OSError, np.linalg.LinAlgError) as exc:
             self.results[key] = dict(error=type(exc).__name__, spec=opts[key])
             return self.finish("training_hold", "候选训练失败，保留父件")
-        if result["gain"] <= 0:
+        if not update and result["gain"] <= 0:
             return self.finish("hold", "候选未超过同验证集父件")
+        if update and not drift.gate(parent_score, measured):
+            return self.finish("drift_hold", "新增或历史验证样本误差超限，保留父模型")
+        if update and result["gain"] <= 0:
+            self.report["recent_recovery"] = True
         if not signals.guard(parent_score, measured):
             return self.finish("worst_hold", "平均指标改善，但最差分组损失扩大，保留父模型")
         if self.near_deadline():
@@ -188,6 +209,8 @@ class Session:
             for key, src in (("train", data.train_path), ("val", data.validation_path)):
                 src = Path(src)
                 if src.is_symlink() or not src.is_file() or src.stat().st_size > MAX_BYTES:
+                    return None
+                if "sizes" in doc and doc["sizes"][key] != src.stat().st_size:
                     return None
                 if sha256(src.read_bytes()) != doc[key]:
                     return None
@@ -275,7 +298,10 @@ class Session:
         ):
             return self.finish("host_veto", "平台主指标无效")
         self.report["host_metric"] = value
-        if value is not None and self.sign * (value - self.before) <= 0:
+        if self.report.get("recent_recovery"):
+            if value is None or not math.isclose(value, result["value"], rel_tol=1e-5, abs_tol=1e-5):
+                return self.finish("host_veto", "近期恢复方案的总误差未通过平台复核")
+        elif value is not None and self.sign * (value - self.before) <= 0:
             return self.finish("host_veto", "平台回执未证实提升，保留父模型")
         self.report["selected"] = key
         self.selected_id = submitted["artifact_id"]
@@ -301,10 +327,16 @@ class Session:
         if key != "P":
             change = f"采用 {key} {d.encode(self.results[key]['spec'])}"
         selected = self.results.get(key, {})
-        receipt = dict(policy=d.VERSION, checkpoint=selected.get("sha256", self.checkpoint),
+        if hasattr(self, "transfer_data") and not self.near_deadline():
+            drift.save_projection(self.child if key != "P" else self.parent, self.transfer_data)
+        receipt = dict(policy=d.VERSION, new_train=self.report.get("new_train", 0), checkpoint=selected.get("sha256", self.checkpoint),
                        train=self.report["train_sha256"], val=self.report["validation_sha256"],
                        val_n=self.report["val_n"], metrics=selected.get("val", self.report["parent_metrics"]))
+        if self.meta["profile"] != "A":
+            receipt["sizes"] = dict(train=Path(self.rnd.data.train_path).stat().st_size,
+                                    val=Path(self.rnd.data.validation_path).stat().st_size)
         (self.state / "measured.json").write_text(d.encode(receipt), encoding="utf-8")
+        self.report["projection_bytes"] = sum(f.stat().st_size for f in self.state.glob("*-projection.npz"))
         self.report["state_saved"] = not self.near_deadline() and d.save(
             self.rnd, self.state, self.recent, self.report
         )

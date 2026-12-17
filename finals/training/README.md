@@ -1,4 +1,40 @@
-# lora_ver4 的训练和实验记录
+# 训练和实验记录
+
+## lora_ver6
+
+在仓库根目录使用下文的 DATA、LOG、TOKENIZER 和两套 Python 环境。LOG 指向空的私有记录目录。第一组命令只做 CPU 反事实实验和训练输入检查。若已生成其他版本的同名包，先将旧制品单独归档。
+
+```sh
+umask 077
+python finals/package.py lora_ver6
+python finals/training/transfer_panel.py "$DATA" "$LOG/panel"
+NAME=lv6-bc-transfer-r16-e2-s417-02
+# 以下使用 PyTRiO 环境
+python finals/training/sampler.py train "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME"
+```
+
+每次创建训练任务使用新的名称。下列带 --execute 的步骤会产生平台费用。通过不同的 weights.json 和输出文件可配对比较已有权重。逐行记录原始回复、动作、回退、输入摘要和验收后的下一段误差。
+
+```sh
+python finals/training/sampler.py train "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME" --execute
+python finals/record_sampler.py "$LOG/$NAME" "$LOG/samplers" "$NAME"
+python finals/training/compare_transfer.py "$LOG/panel" "$TOKENIZER" "$LOG/$NAME/weights.json" "$LOG/$NAME-dev.jsonl" --execute
+```
+
+两任务仅从公开训练集生成动作标签。B 留出连续段，C 留出一台发动机。每折使用两个种子，按五阶段构造决策，先预测、后释放标签。用本阶段候选在下一批上的结果标注当前动作。按场景划分 70 条训练和 20 条对照，折间底层样本有交集。实验设置及已知局限见[版本记录](../records/lora_ver6.md)。
+
+已有两份配对推理日志时，可离线校验输入摘要、行动解析、标签命中和实际误差。五段回放使用固定动作，分别为 v5、较强校正和较轻校正。每种策略在独立进程中从源码包加载对应版本，按官方配置从零训练。脚本会核对 ZIP 校验值，需要使用与发布清单一致的构建环境。工作目录中只保留每轮报告与分段指标。
+
+```sh
+python finals/training/summarize_transfer.py "$LOG/panel" "$REFERENCE_LOG" "$LOG/$NAME-dev.jsonl"
+python finals/package.py all
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for policy in v5 strong light; do
+  python finals/training/replay_transfer.py "$DATA" "$policy" "$LOG/replay-$policy"
+done
+```
+
+## lora_ver4
 
 训练数据只从各任务的 public/train.jsonl 读取。候选对照仅用于离线构造监督标签。现场每轮仍只训练一个分支。相对增益按同一父模型和同一数据划分计算，回归任务取 RMSE 相对下降，分类取 Macro-F1 增量。动作监督标注程序在每个父件上切换两套训练随机种子；每套中的所有候选共用种子。
 

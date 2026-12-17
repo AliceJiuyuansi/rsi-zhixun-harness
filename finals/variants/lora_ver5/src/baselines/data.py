@@ -1,0 +1,182 @@
+"""Read only explicitly supplied public training/validation data."""
+import base64
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import zlib
+
+import numpy as np
+
+MAX_BYTES = 128 * 1024 * 1024
+FORBIDDEN_INPUTS = {"truerul", "normalizedrul", "remainingusefullife", "rul", "totalsnapshots"}
+
+
+def sha256(raw):
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def json_value(raw):
+    def reject(_):
+        raise ValueError("nonfinite JSON number")
+    return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject)
+
+
+def decode_signal(inputs):
+    """Return the waveform or time-major flight matrix, without using IDs or labels.
+
+    A: 1024 drive-end samples at 12 kHz. B: all 20480 samples at 20 kHz,
+    stored losslessly as thousandths. C: 512 chronological time bins, columns
+    W[0:4] then X_s[0:14]. Only the first n % 512 bins have one extra sample.
+    """
+    if inputs.keys() == {"cwru_f64le"}:
+        raw = base64.b64decode(inputs["cwru_f64le"], validate=True)
+        signal = np.frombuffer(raw, "<f8").reshape(1024)
+    elif inputs.keys() == {"ims_i16le_planes", "rms_relative", "rms_recent"}:
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(base64.b64decode(inputs["ims_i16le_planes"], validate=True), 40961)
+        if len(raw) != 40960 or not decoder.eof or decoder.unused_data:
+            raise ValueError("invalid IMS waveform")
+        # The two byte planes are stored separately so DEFLATE can exploit repeated high bytes.
+        planes = np.frombuffer(raw, np.uint8).reshape(2, 20480)
+        signal = planes.T.copy().view("<i2").ravel() / 1000.0
+    elif inputs.keys() == {"flight_f64le", "sample_count"}:
+        raw = base64.b64decode(inputs["flight_f64le"], validate=True)
+        signal = np.frombuffer(raw, "<f8").reshape(512, 18)
+    else:
+        raise ValueError("unexpected signal fields")
+    if not np.isfinite(signal).all():
+        raise ValueError("nonfinite signal")
+    return signal
+
+
+def signal_features(inputs, signal=None):
+    """Replace this baseline with your own signal processing for training and prediction."""
+    if signal is None:
+        signal = decode_signal(inputs)
+    if signal.ndim == 2:
+        n = inputs["sample_count"]
+        if type(n) is not int or n < len(signal):
+            raise ValueError("invalid flight sample count")
+        width, extra = divmod(n, len(signal))
+        weights = width + (np.arange(len(signal)) < extra)
+        values = np.average(signal, axis=0, weights=weights)
+        names = [f"condition_{i:02d}" for i in range(4)] + [f"sensor_{i:02d}" for i in range(14)]
+        return {k: round(float(v), 9) for k, v in zip(names, values)}
+    x = signal - signal.mean()
+    rms = np.sqrt(np.mean(x*x))
+    if not rms:
+        raise ValueError("constant vibration signal")
+    features = dict(rms=rms, peak_to_peak=np.ptp(x), crest=np.max(np.abs(x))/rms,
+                    kurtosis=np.mean(np.square(np.square(x/rms))), mean_abs=np.mean(np.abs(x)),
+                    diff_rms=np.sqrt(np.mean(np.diff(x)**2)))
+    result = {k: round(float(v), 9) for k, v in features.items()}
+    if "ims_i16le_planes" in inputs:
+        # Causal RMS summaries accompany each snapshot because prediction is stateless.
+        result.update(rms_relative=inputs["rms_relative"], rms_recent=inputs["rms_recent"])
+    return result
+
+
+def flatten(inputs, *, extend=False, stats=None):
+    paths, values = [], []
+    def visit(value, path, depth):
+        if depth > 16:
+            raise ValueError("input nesting exceeds limit")
+        if isinstance(value, dict):
+            for key in sorted(value):
+                if not isinstance(key, str) or re.sub(r"[^a-z0-9]", "", key.lower()) in FORBIDDEN_INPUTS:
+                    raise ValueError("target-derived input field is not allowed")
+                visit(value[key], path + [("key", key)], depth + 1)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                visit(child, path + [("index", index)], depth + 1)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            paths.append(json.dumps(path, ensure_ascii=False, separators=(",", ":")))
+            values.append(float(value))
+        else:
+            raise ValueError("model inputs must contain finite numeric features only")
+    if isinstance(inputs, dict) and ("cwru_f64le" in inputs or "ims_i16le_planes" in inputs or "flight_f64le" in inputs):
+        signal = decode_signal(inputs)
+        inputs = signal_features(inputs, signal)
+    elif extend:
+        raise ValueError("expected v4 waveform")
+
+    visit(inputs, [], 0)
+    if not values or len(values) > 4096:
+        raise ValueError("expected 1..4096 numeric features")
+    if extend:
+        from signals import features
+        values.extend(features(signal, stats))
+    return paths, values
+
+
+def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False, stats=None, cache=None):
+    path = Path(path)
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
+        raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
+    raw = path.read_bytes()
+    ids, features, targets = [], [], []
+    seen = set()
+    paths = expected_paths
+    # A cache entry is reusable only for the exact same public row and schema.
+    # Never use hashes, labels, IDs or row positions as predictive features.
+    old, keys = {}, []
+    if cache is not None and cache.is_file():
+        try:
+            with np.load(cache, allow_pickle=False) as saved:
+                matrix, hashes = saved["x"], saved["hashes"]
+                if matrix.shape == (len(hashes), 136) and np.isfinite(matrix).all():
+                    old = dict(zip(hashes.astype(str).tolist(), matrix))
+        except (OSError, KeyError, ValueError, EOFError):
+            old = {}
+    hits = 0
+    for number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        row = json_value(line)
+        if not isinstance(row, dict) or not {"id", "inputs", "answer"} <= set(row):
+            raise ValueError(f"line {number}: id, inputs and answer are required")
+        identity = row["id"]
+        if not isinstance(identity, str) or not identity or identity in seen:
+            raise ValueError(f"line {number}: sample IDs must be nonempty and unique")
+        if cache is not None:
+            keys.append(hashlib.sha256(line.encode()).hexdigest())
+        if keys and keys[-1] in old:
+            current_paths, values = paths, old[keys[-1]]
+            hits += 1
+        else:
+            current_paths, values = flatten(row["inputs"], extend=extend, stats=stats)
+        if paths is None:
+            paths = current_paths
+        if current_paths != paths:
+            raise ValueError(f"line {number}: feature schema changed")
+        answer = row["answer"]
+        if task == "classification":
+            if not isinstance(answer, str) or not classes or answer not in classes:
+                raise ValueError(f"line {number}: label is outside the configured class list")
+            target = classes.index(answer)
+        elif task == "regression":
+            if isinstance(answer, bool) or not isinstance(answer, (float, int)) or not math.isfinite(answer) or answer < 0:
+                raise ValueError(f"line {number}: RUL must be a finite nonnegative number")
+            target = float(answer)
+        else:
+            raise ValueError("unsupported task")
+        ids.append(identity); seen.add(identity); features.append(values); targets.append(target)
+    if not ids:
+        raise ValueError("dataset is empty")
+    matrix = np.asarray(features, dtype=np.float64)
+    if cache is not None and hits != len(ids):
+        np.savez(cache, hashes=np.array(keys, dtype="S64"), x=matrix)
+    return {"ids": ids, "x": matrix, "cache_hits": hits,
+            "y": np.asarray(targets, dtype=np.int64 if task == "classification" else np.float64),
+            "paths": paths, "sha256": sha256(raw)}

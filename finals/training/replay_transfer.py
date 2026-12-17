@@ -1,0 +1,96 @@
+"""Five-block CPU comparison on public data. Scripted choices, no model service."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import time
+from zipfile import ZipFile
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+POLICIES = {"v5": {"B": "A0", "C": "A7"}, "strong": {"B": "A2", "C": "A7"},
+            "light": {"B": "A0", "C": "A0"}}
+
+
+def append(path, item):
+    with path.open("a") as f:
+        print(json.dumps(item, allow_nan=False), file=f)
+
+
+def replay(data, policy, output, tmp):
+    archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
+    path = ROOT/"dist"/archive
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if f"{digest}  {archive}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
+        raise ValueError("rebuild the matching release archive first")
+    output.mkdir(parents=True, exist_ok=False)
+    (output/"zip.sha256").write_text(digest)
+    with ZipFile(path) as z:
+        z.extractall(tmp)
+    sys.path.insert(0, str(tmp/"src"))
+    import baselines
+    # Only the offline starting-point trainer lives outside the submitted ZIP.
+    baselines.__path__.append(str(ROOT/"src/baselines"))
+    from baselines.data import read_dataset
+    from baselines.model import Model
+    from baselines.train import metrics, train_run
+    from replay_host import LocalRun
+
+    for task, size in (("C", 63), ("B", 390)):
+        work = tmp/task
+        work.mkdir()
+        source = data/task/"public"
+        raw = (source/"train.jsonl").read_bytes().splitlines(keepends=True)
+        holdout = raw[-size:]
+        chunks = np.array_split(np.arange(size), 5)
+        train, val = work/"train.jsonl", work/"validation.jsonl"
+        train.write_bytes(b"".join(raw[:-size]))
+        val.write_bytes((source/"validation.jsonl").read_bytes())
+        config = data/task/"baselines/configs"/(task+".json")
+        train_run(str(config), train, val, work/"fit")
+        host = LocalRun(work, task, policy, work/"fit/checkpoint.npz", train, val)
+
+        def choose(frame):
+            menu = json.loads(frame["messages"][-1]["content"])["choices"]
+            action = POLICIES[policy][task]
+            if action not in menu:
+                action = "A8" if "A8" in menu else next(iter(menu))
+            return {"choice": action}
+
+        for index, block in enumerate(chunks):
+            if index:
+                last = chunks[index-1]
+                with train.open("ab") as ft, val.open("ab") as fv:
+                    for pos, row in enumerate(last):
+                        (fv if pos % 5 == 0 else ft).write(holdout[row])
+            for retry in range(2):
+                start = time.process_time()
+                rec = host.step(choose)["configuration"]
+                cpu = time.process_time()-start
+                assert len(host.queries) == 1 and len(host.candidates) <= 1 and rec["state_saved"]
+                assert rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold"}
+                if index and not retry and policy != "v5":
+                    assert rec["new_train"] == len(last)-len(last[::5])
+                    assert rec["new_validation"] == len(last[::5])
+                state = sum(f.stat().st_size for f in host.state.rglob("*") if f.is_file())
+                append(output/"rounds.jsonl", dict(rec, state_bytes=state, cpu=cpu))
+            future = work/"next.jsonl"
+            future.write_bytes(b"".join(holdout[i] for i in block))
+            result = metrics(Model.load(host.parent), read_dataset(future, "regression", [], extend=True))
+            append(output/"scores.jsonl", dict(task=task, stage=index+1, n=len(block), **result))
+            print(task, index+1, result)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("data", type=Path)
+    parser.add_argument("policy", choices=POLICIES)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory() as temp:
+        replay(args.data, args.policy, args.output, Path(temp))

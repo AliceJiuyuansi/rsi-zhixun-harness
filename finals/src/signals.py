@@ -4,12 +4,12 @@ import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
 
-WIDTH = {"A": 96, "B": 128, "C": 27}
+WIDTH = {"A": 96, "B": 128, "C": 28}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
     "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
-    "B": {"A0": {"penalty": 0.075}, "A2": {"penalty": 0.07}},
-    "C": {"A0": {"gamma": 1.0}, "A7": {"gamma": 1.5}},
+    "B": {"A0": {"penalty": .080, "cap": .75}, "A2": {"penalty": .075, "cap": .45}},
+    "C": {"A0": {"gamma": 4., "mlp": .35}, "A7": {"gamma": 7., "mlp": .65}},
 }
 METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "工况温差核回归"}
 
@@ -30,17 +30,17 @@ def features(signal, stats):
     w = np.column_stack([a, b, c, d, a*a, b*b, c*c, d*d, a*b, a*c, a*d, b*c, b*d, c*d,
                          a**3, b**3, c**3, d**3, a*a*c, b*b*c, c*c*a, c*c*b, a*b*c,
                          a*b*b, a*a*b, np.ones(len(a))])
-    temp = signal[:, 6]  # X_s channel 02
+    temp = signal[:, 6:8]  # X_s channels 02 and 03
     if stats is not None:
         stats["gram"] += w.T @ w
         stats["rhs"] += w.T @ temp
-    return np.r_[w.mean(0), temp.mean()]
+    return np.r_[w.mean(0), temp.mean(0)]
 
 
 def splits(meta, data, state):
     task = meta["profile"]
     args = (meta["task"], meta["classes"], meta["paths"])
-    stats = {"gram": np.zeros((26, 26)), "rhs": np.zeros(26)} if task == "C" else None
+    stats = {"gram": np.zeros((26, 26)), "rhs": np.zeros((26, 2))} if task == "C" else None
     def cache(name):
         return state / (name + "-ims-v5.npz") if task == "B" else None
     train = TrainingSplit(read_dataset(data.train_path, *args, extend=True, stats=stats, cache=cache("train")))
@@ -76,6 +76,9 @@ def fit(parent, train, spec):
     if not isinstance(train, TrainingSplit):
         raise ValueError("fitting requires a verified training split")
     task = parent.meta["profile"]
+    if task != "A":
+        import drift
+        return drift.fit(parent, train, spec)
     if spec not in PLANS[task].values():
         raise ValueError("unknown readout")
     child = deepcopy(parent)
@@ -136,6 +139,9 @@ def menu(meta, train_hash, metrics, recent, number):
 
 def measure(model, val):
     """Use class recall or RUL quintiles as observable proxies, never as hidden stages."""
+    if val.get("projected"):
+        import drift
+        return drift.measure(model, val)
     data = inputs(model.meta, val)
     result = score(model, data)
     if "macro_f1" in result:

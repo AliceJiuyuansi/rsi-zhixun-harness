@@ -43,7 +43,7 @@ def append(path, obj):
 
 
 def prompt(row):
-    msgs = s.messages(row["obs"])
+    msgs = s.transfer_messages(row["obs"]) if "signal" in row["obs"] else s.messages(row["obs"])
     assert sha256(s.dump(msgs).encode()).hexdigest() == row["prompt"]
     assert row["label"] in row["obs"]["choices"]
     text = template.render(messages=msgs, add_generation_prompt=True, enable_thinking=False)
@@ -64,11 +64,12 @@ def datum(row):
 def train():
     subset = [r for r in rows if r["split"] == "train"]
     data = [datum(row) for row in subset]
-    cfg = dict(model=MODEL, rank=16, seed=417, lr=0.0001, epochs=3, batch=8,
-               task="all", ids=[r["id"] for r in subset], source=audit["sha256"],
+    transfer = audit["policy"] == "lora_ver6"
+    cfg = dict(model=MODEL, rank=16, seed=417, lr=0.0001, epochs=2 if transfer else 3, batch=16 if transfer else 8,
+               task="BC" if transfer else "all", ids=[r["id"] for r in subset], source=audit["sha256"],
                tokenizer=digest(args.tokenizer/"tokenizer.json"), template=digest(args.tokenizer/"tokenizer_config.json"),
                input_tokens=sum(x[1] for x in data), supervised=sum(x[2] for x in data),
-               policy="lora_ver4", archive=digest(ROOT/"dist/lora_ver4.zip"))
+               policy=audit["policy"], archive=digest(ROOT/"dist"/(audit["policy"]+".zip")))
     print(len(data), cfg["input_tokens"], cfg["supervised"], flush=True)
     if not args.execute:
         return
@@ -104,7 +105,7 @@ def train():
 def compare():
     dev = [r for r in rows if r["split"] == "dev"]
     cfg = read(run/"config.json")
-    if cfg["source"] != audit["sha256"] or cfg["archive"] != digest(ROOT/"dist/lora_ver4.zip"):
+    if cfg["source"] != audit["sha256"] or cfg["archive"] != digest(ROOT/"dist"/(audit["policy"]+".zip")):
         raise ValueError("paired evaluation must match the training panel and ZIP")
     assert not set(cfg["ids"]).intersection(r["id"] for r in dev)
     if not args.execute:
@@ -126,9 +127,15 @@ def compare():
             seq, = result.sequences
             raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
             choice, error = s.parse(raw, row["obs"]["choices"])
-            if error and row["task"] == "C":
+            if error and "signal" in row["obs"]:
+                choice = next(iter(row["obs"]["choices"]))
+            elif error and row["task"] == "C":
                 choice = row["obs"]["c_policy"]["default"]
-            gain = min(row["rewards"][choice])
+            if "effective" in row:
+                before = row["before"]
+                gain = (before-row["effective"][choice])/max(before, 1e-9)
+            else:
+                gain = min(row["rewards"][choice])
             return dict(id=row["id"], task=row["task"], model=path or MODEL, prompt=row["prompt"],
                         sampling_run=client.sampling_run_cuid, raw=raw, choice=choice, fallback=error,
                         target=row["label"], gain=gain, accepted=gain > 0,
@@ -153,7 +160,7 @@ if __name__ == "__main__":
         raise ValueError("sampler name")
     run = args.output / args.name
     audit = read(args.panel/"audit.json")
-    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] == "lora_ver4"
+    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6")
     rows = read(args.panel/"meta.json")
     tok = Tokenizer.from_file(str(args.tokenizer/"tokenizer.json"))
     template = SandboxedEnvironment().from_string(read(args.tokenizer/"tokenizer_config.json")["chat_template"])

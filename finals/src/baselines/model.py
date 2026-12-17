@@ -169,6 +169,9 @@ class Model:
         return epoch_losses
 
     def predict(self, x):
+        if "transfer" in self.meta.get("signal_v5", {}):
+            import drift
+            return drift.predict(self, x)
         if "signal_v5" in self.meta:
             from signals import predict_head
             return predict_head(self.meta, x)

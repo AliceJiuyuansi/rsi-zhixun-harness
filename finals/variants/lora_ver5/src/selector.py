@@ -1,0 +1,190 @@
+"""Shared, versioned online/offline candidate protocol. No post-action fields."""
+
+import hashlib, json
+from baselines.data import json_value
+
+
+SYSTEM = (
+    '只输出一个JSON对象，例如{"choice":"A0"}。从给出的候选中只选一项，兼顾十轮最终表现、稳定性和成本。'
+    "A最大化Macro-F1，B/C最小化RMSE。gap正表示验证较差。A0是固定残差，证据不足用A0。"
+    "候选是相对A0的实际覆盖值，steps是预计最多更新步数。A8保留父模型。历史增益正为改善。"
+)
+IDS = ("A0", "A1", "A2", "A3", "A7", "A8")
+
+
+def dump(x):
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def small(x):
+    if isinstance(x, float):
+        return float(f"{x:.5g}")
+    if isinstance(x, dict):
+        return {k: small(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [small(v) for v in x]
+    return x
+
+
+def parse(raw, allowed):
+    try:
+        if not isinstance(raw, str) or len(raw) > 160:
+            raise ValueError()
+        obj = json_value(raw)
+        if type(obj) != dict or set(obj) != {"choice"} or type(obj["choice"]) != str:
+            raise ValueError()
+        if obj["choice"] not in allowed:
+            return "A0", "unknown_or_over_budget"
+        return obj["choice"], None
+    except (ValueError, TypeError, RecursionError):
+        return "A0", "invalid_json_or_fields"
+
+
+def state(m, t, v, h, i, stalls, opts=None, seconds=None, total=10):
+    import choices as c
+    import residual as r
+    key = r.metric(m)
+    score = r.score(m, v)
+    tr = r.score(m, t)[key]
+    task = m.meta["profile"]
+    val = score[key]
+    e = r.errors(m, v, t)
+    if task == "A":
+        by = score["by_label"]
+        rec = [by[k]["recall"] for k in m.meta["classes"]]
+        f = list(e["class_f1"].values())
+        e.update(
+            recall=rec,
+            precision=[a * b / (2 * b - a) if b and 2 * b > a else 0 for a, b in zip(f, rec)],
+            worst=min(e["class_f1"], key=e["class_f1"].get),
+        )
+    else:
+        e.update(mae=score["mae"], bias=score["bias"], low_rul=score["low_rul"])
+    dist = r.drift(t, v)
+    prior = [x.get("metric") for x in h if x.get("metric") is not None] + [val]
+    recent = [
+        {
+            k: x.get(k)
+            for k in ("round", "choice", "metric", "gain_vs_parent", "steps", "accepted", "fallback")
+        }
+        for x in h[-2:]
+    ]
+    dyn = h[-1].get("dynamics") if h else None
+    opts = c.menu(m, len(t["y"]), stalls) if opts is None else opts
+    base = c.fixed(m, stalls)
+    choices = {
+        a: dict(
+            steps=c.steps(m, len(t["y"]), opts[a]),
+            change={k: v for k, v in (opts[a] or {}).items() if base[k] != v},
+        )
+        for a in IDS
+        if a in opts
+    }
+    return small(
+        dict(
+            task=task,
+            metric=key,
+            round=i,
+            left=total - i,
+            remaining_s=seconds,
+            stall=stalls,
+            accepted=sum(bool(x.get("accepted")) for x in h),
+            train=tr,
+            val=val,
+            best=(max if task == "A" else min)(prior),
+            gap=tr - val if task == "A" else (val - tr) / max(tr, 1e-9),
+            psi=[dist["psi_mean"], dist["psi_max"]],
+            error=e,
+            trend=None
+            if not dyn
+            else dict(
+                slope=dyn["loss_slope"],
+                loss=dyn["loss"][-3:],
+                val=dyn["validation"][-3:],
+                peak=dyn["best_epoch"],
+                since=dyn["epochs_since_best"],
+            ),
+            history=recent,
+            base=base,
+            choices=choices,
+        )
+    )
+
+
+def messages(obs, kind="compact"):
+    if kind == "compact":
+        obs = {k: v for k, v in obs.items() if k not in ("best", "remaining_s")}
+        obs = dict(
+            obs,
+            error={
+                k: v
+                for k, v in obs["error"].items()
+                if k
+                in (
+                    "worst",
+                    "recall",
+                    "confusion",
+                    "rul_low_mid_high_rmse",
+                    "over_ratio",
+                    "bias",
+                    "condition_00_rmse",
+                )
+            },
+        )
+        obs["history"] = [
+            {k: v for k, v in x.items() if k not in ("round", "fallback", "metric")} for x in obs["history"]
+        ]
+    elif kind == "nohistory":
+        obs = {k: v for k, v in obs.items() if k != "history"}
+    elif kind == "small":
+        obs = {k: v for k, v in obs.items() if k not in ("history", "error", "trend", "psi")}
+    system = SYSTEM
+    if "c_policy" in obs:
+        system = (
+            '只输出一个JSON对象，例如{"choice":"P8"}。仅从choices选一项，最小化发动机寿命RMSE。'
+            'A0为残差，A7加强短寿命和高估样本，P8原始均匀采样，L1低学习率，D1侧重纠偏，A8跳过。'
+            'recent仅用于判断策略趋势，gain正为当轮改善，bias正为高估。证据不足时用default。'
+        )
+    return [dict(role="system", content=system), dict(role="user", content=dump(obs))]
+
+
+def narrow(obs):
+    # Paired experiments support A2 for A/B or A7 for C; after a stall ask whether to stop.
+    allowed = {"A0", "A8"} if obs["stall"] else {"A0", "A7" if obs["task"] == "C" else "A2"}
+    return dict(obs, choices={k: v for k, v in obs["choices"].items() if k in allowed})
+
+
+def choose(rnd, obs, calls):
+    import time
+
+    if "signal" in obs:
+        system = '只输出{"choice":"候选编号"}，从choices选一项。A提高F1，B/C降低RMSE，A8保留。'
+        msg = [dict(role="system", content=system), dict(role="user", content=dump(obs))]
+    else:
+        msg = messages(obs)
+    start = time.monotonic()
+    reply = rnd.model(msg, max_tokens=min(40, rnd.max_output_tokens), temperature=0, enable_thinking=False)
+    raw = reply.text
+    choice, why = parse(raw, obs["choices"])
+    if why and "signal" in obs:
+        choice = next(iter(obs["choices"]))
+    if why and "c_policy" in obs:
+        choice = obs["c_policy"]["default"]
+    usage = reply.response.get("usage") or {}
+    calls.append(
+        dict(
+            call_id=reply.call_id,
+            raw=raw[:600],
+            choice=choice,
+            fallback=why,
+            observation=json.loads(msg[-1]["content"]),
+            input_sha256=hashlib.sha256(dump(msg).encode()).hexdigest(),
+            seconds=time.monotonic() - start,
+            tokens={
+                k: usage[k]
+                for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                if isinstance(usage, dict) and type(usage.get(k)) == int
+            },
+        )
+    )
+    return choice, why

@@ -1,5 +1,5 @@
 {
-  "lora_ver5": {
+  "lora_ver6": {
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "src/contest_submission.py",
     "src/decision.py": "src/decision.py",
@@ -9,7 +9,20 @@
     "src/baselines/data.py": "src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
     "src/baselines/predict.py": "src/baselines/predict.py",
-    "src/signals.py": "src/signals.py"
+    "src/signals.py": "src/signals.py",
+    "src/drift.py": "src/drift.py"
+  },
+  "lora_ver5": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver5/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver5/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "variants/lora_ver5/src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "variants/lora_ver5/src/baselines/data.py",
+    "src/baselines/model.py": "variants/lora_ver5/src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/signals.py": "variants/lora_ver5/src/signals.py"
   },
   "lora_ver4": {
     "harness.toml": "harness.toml",

@@ -49,7 +49,8 @@ def decode_signal(inputs):
             raise ValueError("invalid IMS waveform")
         # The two byte planes are stored separately so DEFLATE can exploit repeated high bytes.
         planes = np.frombuffer(raw, np.uint8).reshape(2, 20480)
-        signal = planes.T.copy().view("<i2").ravel() / 1000.0
+        # Reconstruct signed samples in int16 without a strided interleave copy.
+        signal = (planes[0] + np.left_shift(planes[1], 8, dtype=np.int16)) / 1000.0
     elif inputs.keys() == {"flight_f64le", "sample_count"}:
         raw = base64.b64decode(inputs["flight_f64le"], validate=True)
         signal = np.frombuffer(raw, "<f8").reshape(512, 18)
@@ -120,7 +121,7 @@ def flatten(inputs, *, extend=False, stats=None):
     return paths, values
 
 
-def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False, stats=None, cache=None):
+def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False, stats=None, cache=None, projection=None):
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
@@ -131,7 +132,10 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
     # A cache entry is reusable only for the exact same public row and schema.
     # Never use hashes, labels, IDs or row positions as predictive features.
     old, keys = {}, []
-    if cache is not None and cache.is_file():
+    projected = projection is not None
+    if projected:
+        old = projection["lookup"]
+    elif cache is not None and cache.is_file():
         try:
             with np.load(cache, allow_pickle=False) as saved:
                 matrix, hashes = saved["x"], saved["hashes"]
@@ -140,22 +144,41 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         except (OSError, KeyError, ValueError, EOFError):
             old = {}
     hits = 0
-    for number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+    lines = raw.split(b"\n") if projected else raw.decode("utf-8").splitlines()
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
+        if projected:
+            line = line.rstrip(b"\r")
+            keys.append(hashlib.sha256(line).digest()[:16])
+            if keys[-1] in old:
+                # The exact row was validated on a previous pass. Elide only
+                # the base64 payload, still reading the actual ID and target.
+                for marker in (b'"ims_i16le_planes":"', b'"flight_f64le":"'):
+                    pos = line.find(marker, 0, 512)
+                    if pos < 0:
+                        continue
+                    start = pos + len(marker)
+                    end = line.find(b'"', start)
+                    if end > start and line.find(b"\\", start, end) < 0:
+                        line = line[:start] + line[end:]
+                    break
         row = json_value(line)
         if not isinstance(row, dict) or not {"id", "inputs", "answer"} <= set(row):
             raise ValueError(f"line {number}: id, inputs and answer are required")
         identity = row["id"]
         if not isinstance(identity, str) or not identity or identity in seen:
             raise ValueError(f"line {number}: sample IDs must be nonempty and unique")
-        if cache is not None:
+        if not projected and cache is not None:
             keys.append(hashlib.sha256(line.encode()).hexdigest())
         if keys and keys[-1] in old:
             current_paths, values = paths, old[keys[-1]]
             hits += 1
         else:
             current_paths, values = flatten(row["inputs"], extend=extend, stats=stats)
+            if projected and projection["model"] is not None:
+                import drift
+                values = drift.project(projection["model"], np.asarray([values]))[0]
         if paths is None:
             paths = current_paths
         if current_paths != paths:
@@ -175,6 +198,8 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
     if not ids:
         raise ValueError("dataset is empty")
     matrix = np.asarray(features, dtype=np.float64)
+    if projected:
+        projection["keys"] = keys
     if cache is not None and hits != len(ids):
         np.savez(cache, hashes=np.array(keys, dtype="S64"), x=matrix)
     return {"ids": ids, "x": matrix, "cache_hits": hits,

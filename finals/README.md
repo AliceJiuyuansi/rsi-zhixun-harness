@@ -1,8 +1,10 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前开发版本为 [lora_ver5](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver6](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
-[lora_ver5 两轮对照与限制](records/lora_ver5.md) · 本版复用下方持久化权重。训练动作代码以各版本的菜单为准，不能跨版本解释。
+[lora_ver6 实验记录](records/lora_ver6.md) · B、C 的同父模型候选比较、五段回放、决策与资源测量。未进行现场正式评测。
+
+[lora_ver5 两轮对照与限制](records/lora_ver5.md) · 该版复用下方持久化权重。训练动作代码以各版本的菜单为准，不能跨版本解释。
 
 [lora_ver4 LoRA 训练记录与配对结果](records/lv4-abc-cmix-r16-e3-s417-01.md) · 95 条监督样本，36 次更新。16 个留出状态中动作命中由 5 次增至 10 次。内部单轮验收结果显示 C 改善、B 持平、A 回退，不代表正式成绩。提交时须单独绑定实际的持久化 Sampler。
 
@@ -10,6 +12,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver6` | 延续 A。B 处理强振动，C 结合两路温度与起点模型，按新增训练样本校正，缓存两列投影 |
 | `lora_ver5` | A 频带和平方信号谱分类，B 对数频带回归，C 飞行工况修正与核回归。最差组验收与跨轮缓存 |
 | `lora_ver4` | 保留 A、B 的决策逻辑。为 C 新增 P8 普通采样、L1 小步更新和 D1 偏差修正，并跨阶段记住动作成败 |
 | `lora_ver3_2` | 历史对照。A 保留 Ball/Outer 候选，B、C 延续原策略。数据解码失败显式报错，记录已完成的训练步数 |
@@ -20,6 +23,12 @@
 | `lora_ver3-signal-v4`、`lora_ver3_1-signal-v4` | 第三版历史对照。原有差异仅涉及输入处理，统一解码后两包内容相同 |
 
 [版本映射](packages.json)按文件选择共享实现或 variants 下的历史实现。v2 的 gated、reuse 从 full 切换 MODE，v3_1 与 v3 复用同一映射。所有版本使用 v4 协议。历史版本通过 variants 固定解码实现。保留历史版本的候选和错误处理逻辑，排查新问题优先使用主版本。
+
+## lora_ver6 的决策和验收
+
+A 的信号、训练、候选和预测沿用上一版。B 的 A0、A2 决定岭惩罚与冲击修正幅度，C 的 A0、A7 决定核宽度和起点模型权重。更新时同一编号改为控制局部校正强度。每轮调用一次模型，最多拟合一组参数。无新增训练数据且已有对应模型时仅提供 A8。失败后排除已试配置。
+
+更新只拟合新增训练样本的中位残差。用新增和历史验证误差、总体 RMSE、最差寿命组以及主机回执决定是否换模型。新增切片比历史更差且误差下降超过 15% 时，允许总 RMSE 上升至多 2%，主机必须返回一致的测量。其余更新要求总误差严格改善。详细边界见 [drift.py](src/drift.py) 和 [入口](src/contest_submission.py)。
 
 ## lora_ver5 的决策和验收
 
@@ -36,7 +45,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver5
+python finals/package.py lora_ver6
+python finals/test_v6.py /path/to/v4
 python finals/test_v4.py
 python finals/test_v5.py /path/to/v4 /path/to/checkpoints
 python finals/package.py all

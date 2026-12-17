@@ -154,14 +154,17 @@ def narrow(obs):
     return dict(obs, choices={k: v for k, v in obs["choices"].items() if k in allowed})
 
 
+def transfer_messages(obs):
+    system = '只输出{"choice":"候选编号"}，从choices选一项。A提高F1，B/C降低RMSE，A8保留。'
+    if obs["task"] in ("B", "C"):
+        system = '只从choices选一项，降低RMSE。仅输出{"choice":"编号"}。'
+    return [dict(role="system", content=system), dict(role="user", content=dump(obs))]
+
+
 def choose(rnd, obs, calls):
     import time
 
-    if "signal" in obs:
-        system = '只输出{"choice":"候选编号"}，从choices选一项。A提高F1，B/C降低RMSE，A8保留。'
-        msg = [dict(role="system", content=system), dict(role="user", content=dump(obs))]
-    else:
-        msg = messages(obs)
+    msg = transfer_messages(obs) if "signal" in obs else messages(obs)
     start = time.monotonic()
     reply = rnd.model(msg, max_tokens=min(40, rnd.max_output_tokens), temperature=0, enable_thinking=False)
     raw = reply.text
