@@ -84,15 +84,15 @@ def train():
         for offset in range(0, len(data), cfg["batch"]):
             idx = order[offset:offset+cfg["batch"]]
             batch = [data[i] for i in idx]
-            fb = client.forward_backward([d[0] for d in batch], "cross_entropy", auto_shift=False).result(timeout=240)
+            fb = client.forward_backward([d[0] for d in batch], "cross_entropy", auto_shift=False).result(timeout=900)
             supervised = sum(d[2] for d in batch)
             if fb.metrics.get("token_count") != supervised or not math.isfinite(fb.metrics["loss_mean"]):
                 raise ValueError("supervision check failed")
-            opt = client.optim_step(trio.AdamParams(learning_rate=cfg["lr"])).result(timeout=240)
+            opt = client.optim_step(trio.AdamParams(learning_rate=cfg["lr"])).result(timeout=900)
             append(run/"train.jsonl", dict(epoch=epoch, offset=offset, run=uid, metrics=fb.metrics,
                    ids=[subset[i]["id"] for i in idx], supervised=supervised, optim=opt.model_dump(mode="json")))
             print(epoch+1, offset, fb.metrics["loss_mean"], flush=True)
-    path = client.save_weights_for_sampler(args.name).result(timeout=240).path
+    path = client.save_weights_for_sampler(args.name).result(timeout=900).path
     save(run/"saved.json", dict(uri=path, run=uid))
     ck = service.create_rest_client().list_checkpoints(uid).result(timeout=60).model_dump(mode="json")
     if not any(x["path"] == path and x["checkpoint_type"] == "sampler" for x in ck["checkpoints"]):
@@ -103,13 +103,18 @@ def train():
 
 def compare():
     dev = [r for r in rows if r["split"] == "dev"]
-    assert not set(read(run/"config.json")["ids"]).intersection(r["id"] for r in dev)
+    cfg = read(run/"config.json")
+    if cfg["source"] != audit["sha256"] or cfg["archive"] != digest(ROOT/"dist/lora_ver4.zip"):
+        raise ValueError("paired evaluation must match the training panel and ZIP")
+    assert not set(cfg["ids"]).intersection(r["id"] for r in dev)
     if not args.execute:
         return
     service = trio.ServiceClient()
     for name, path in [("base", None), ("sampler", read(run/"weights.json")["uri"])]:
         out = run/(name+".jsonl")
         prior = {r["id"]:r["prompt"] for r in map(json.loads,out.read_text().splitlines())} if out.exists() else {}
+        if any(r["id"] in prior and prior[r["id"]] != r["prompt"] for r in dev):
+            raise ValueError("conflicting saved prompt")
         if all(prior.get(r["id"]) == r["prompt"] for r in dev):
             continue
         client = service.create_sampling_client(MODEL, model_path=path)
@@ -117,7 +122,7 @@ def compare():
             _, ids = prompt(row)
             start = time.monotonic()
             result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=trio.SamplingParams(
-                max_tokens=40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=180)
+                max_tokens=40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
             seq, = result.sequences
             raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
             choice, error = s.parse(raw, row["obs"]["choices"])

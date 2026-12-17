@@ -74,6 +74,19 @@ def main(panel, run, output):
                 counts=dict(Counter(a[i]["choice"] for i in ids)),
                 mean_positive_gain=mean(max(0.0,g) for i in ids for g in dev[i]["rewards"][a[i]["choice"]]))
                 for name, a in zip(("base","sampler"),runs)}
+    log += ["", "## 选中动作在内部留出集上的单轮改善", "",
+            "逐条按解析后的实际动作回查同父实验，在两套随机种子下分别模拟严格验收，负增益按保留父件记零，再对样本和种子取均值。"
+            "A 给出 Macro-F1 增量（百分点），B、C 给出相对父件 RMSE 降幅。这里固定每个状态的父件，没有沿两种策略分别滚动十轮。", "",
+            "| 任务 | 基础 | 微调 | 差值（百分点） |", "|---|---:|---:|---:|"]
+    for task, arm in summary.items():
+        a,b = [100*arm[k]["mean_positive_gain"] for k in ("base","sampler")]
+        log.append(f"| {task} | {a:.3f} | {b:.3f} | {b-a:+.3f} |")
+    log += ["", "## 逐步训练回执摘要", "",
+            "| 步 | 遍次 | 样本数 | 监督 token | 损失均值 | 梯度范数 |",
+            "|---:|---:|---:|---:|---:|---:|"]
+    for number,u in enumerate(updates,1):
+        log.append(f'| {number} | {u["epoch"]+1} | {len(u["ids"])} | {u["supervised"]} | '
+                   f'{u["metrics"]["loss_mean"]:.6f} | {u["optim"]["metrics"]["grad_norm"]:.6f} |')
     log += ['', '## 回执校验', '',
             '对 ID 或 URI 原文按 UTF-8 编码计算 SHA-256，不附加换行。训练日志及训练面板按文件字节计算。', '',
             '| 项目 | SHA-256 |', '|---|---|']
