@@ -2,6 +2,7 @@
 from functools import lru_cache
 import base64
 import hashlib
+from io import BytesIO
 import json
 import math
 from pathlib import Path
@@ -62,7 +63,7 @@ def decode_signal(inputs):
     return signal
 
 
-def signal_features(inputs, signal=None):
+def signal_features(inputs, signal=None, *, centered=False):
     """Replace this baseline with your own signal processing for training and prediction."""
     if signal is None:
         signal = decode_signal(inputs)
@@ -75,13 +76,23 @@ def signal_features(inputs, signal=None):
         values = np.average(signal, axis=0, weights=weights)
         names = [f"condition_{i:02d}" for i in range(4)] + [f"sensor_{i:02d}" for i in range(14)]
         return {k: round(float(v), 9) for k, v in zip(names, values)}
-    x = signal - signal.mean()
-    rms = np.sqrt(np.mean(x*x))
+    x = signal if centered else signal - signal.mean()
+    work = x*x
+    rms = np.sqrt(work.mean())
     if not rms:
         raise ValueError("constant vibration signal")
-    features = dict(rms=rms, peak_to_peak=np.ptp(x), crest=np.max(np.abs(x))/rms,
-                    kurtosis=np.mean(np.square(np.square(x/rms))), mean_abs=np.mean(np.abs(x)),
-                    diff_rms=np.sqrt(np.mean(np.diff(x)**2)))
+    # Reuse one local buffer, retaining float64 and the reduction order.
+    np.abs(x, out=work)
+    crest, mean_abs = work.max()/rms, work.mean()
+    np.divide(x, rms, out=work)
+    np.square(work, out=work)
+    np.square(work, out=work)
+    kurtosis = work.mean()
+    delta = work[:-1]
+    np.subtract(x[1:], x[:-1], out=delta)
+    np.square(delta, out=delta)
+    features = dict(rms=rms, peak_to_peak=np.ptp(x), crest=crest,
+                    kurtosis=kurtosis, mean_abs=mean_abs, diff_rms=np.sqrt(delta.mean()))
     result = {k: round(float(v), 9) for k, v in features.items()}
     if "ims_i16le_planes" in inputs:
         # Causal RMS summaries accompany each snapshot because prediction is stateless.
@@ -114,7 +125,10 @@ def flatten(inputs, *, extend=False, stats=None):
             raise ValueError("model inputs must contain finite numeric features only")
     if isinstance(inputs, dict) and ("cwru_f64le" in inputs or "ims_i16le_planes" in inputs or "flight_f64le" in inputs):
         signal = decode_signal(inputs)
-        inputs = signal_features(inputs, signal)
+        ims = "ims_i16le_planes" in inputs
+        if ims:  # decode_signal owns a fresh float64 array for this row.
+            signal -= signal.mean()
+        inputs = signal_features(inputs, signal, centered=ims)
         # Only the known decoder constructs these flat keys. Cache the schema,
         # never measurements or answers, across single-sample predictions.
         names = tuple(sorted(inputs))
@@ -133,7 +147,7 @@ def flatten(inputs, *, extend=False, stats=None):
         raise ValueError("expected 1..4096 numeric features")
     if extend:
         from signals import features
-        values.extend(features(signal, stats))
+        values.extend(features(signal, stats, centered=ims))
     return paths, values
 
 
@@ -149,8 +163,19 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
     # Never use hashes, labels, IDs or row positions as predictive features.
     old, keys = {}, []
     projected = projection is not None
+    digest = None
     if projected:
         old = projection["lookup"]
+        prior_keys = iter(())
+        # For an exact, newline-bounded prefix the ordered keys are already
+        # known. Continue the same SHA-256 over the suffix, even on a miss.
+        n, expected = projection.get("prefix", (0, None))
+        if 0 < n <= len(raw) and (n == len(raw) or raw[n-1:n] == b"\n"):
+            h = hashlib.sha256(memoryview(raw)[:n])
+            if "sha256:" + h.hexdigest() == expected:
+                prior_keys = iter(old)
+            h.update(memoryview(raw)[n:])
+            digest = "sha256:" + h.hexdigest()
     elif cache is not None and cache.is_file():
         try:
             with np.load(cache, allow_pickle=False) as saved:
@@ -160,13 +185,12 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         except (OSError, KeyError, ValueError, EOFError):
             old = {}
     hits = 0
-    lines = raw.split(b"\n") if projected else raw.decode("utf-8").splitlines()
+    lines = (s.rstrip(b"\r\n") for s in BytesIO(raw)) if projected else raw.decode("utf-8").splitlines()
     for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        if projected:
-            line = line.rstrip(b"\r")
-            keys.append(hashlib.sha256(line).digest()[:16])
+        if isinstance(line, bytes):
+            keys.append(next(prior_keys, None) or hashlib.sha256(line).digest()[:16])
             if keys[-1] in old:
                 # The exact row was validated on a previous pass. Elide only
                 # the base64 payload, still reading the actual ID and target.
@@ -185,7 +209,7 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         identity = row["id"]
         if not isinstance(identity, str) or not identity or identity in seen:
             raise ValueError(f"line {number}: sample IDs must be nonempty and unique")
-        if not projected and cache is not None:
+        if isinstance(line, str) and cache is not None:
             keys.append(hashlib.sha256(line.encode()).hexdigest())
         if keys and keys[-1] in old:
             current_paths, values = paths, old[keys[-1]]
@@ -220,4 +244,4 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         np.savez(cache, hashes=np.array(keys, dtype="S64"), x=matrix)
     return {"ids": ids, "x": matrix, "cache_hits": hits,
             "y": np.asarray(targets, dtype=np.int64 if task == "classification" else np.float64),
-            "paths": paths, "sha256": sha256(raw)}
+            "paths": paths, "size": len(raw), "sha256": digest or sha256(raw)}

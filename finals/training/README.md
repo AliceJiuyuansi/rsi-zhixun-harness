@@ -1,5 +1,22 @@
 # 训练和实验记录
 
+## lab60_guarded
+
+沿用已登记的 [lv4 权重](../records/lv4-abc-cmix-r16-e3-s417-01.md)。无需创建新的微调任务。按下节设置 DATA 和 LOG，从仓库根目录执行。回放脚本会创建 `$LOG/reference` 和 `$LOG/guarded`。运行前请确保这两个输出目录都不存在，已有的空目录也会导致回放失败。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python finals/package.py all
+(cd finals/dist && sha256sum --check ../SHA256SUMS)
+python finals/test_snapshot.py
+python finals/training/replay_transfer.py "$DATA" v8 "$LOG/reference"
+python finals/training/replay_transfer.py "$DATA" lab60_guarded "$LOG/guarded"
+cmp "$LOG/reference/scores.jsonl" "$LOG/guarded/scores.jsonl"
+python finals/training/replay_engines.py "$DATA" lab60_guarded
+```
+
+上述回放使用脚本选择。真实调用和含宿主计时条件详见[实验记录](../records/lab60_guarded.md)。
+
 ## lora_ver8
 
 在仓库根目录使用下方的环境，DATA 指向 v4 数据根目录，LOG 指向空的私有输出目录。A、B、C 各两轮真实推理的原始返回和回执仅作队内留档。以下命令使用固定动作，不发起网络请求。第一项回放包含 B 和 C，第二项逐台留出 C 的四台发动机。两个版本各用独立进程加载对应 ZIP。第二项只比较模型和验证门槛，运行时只给出已经释放的训练行。输出中的 adopted_after 以已完成的段号标记更新。

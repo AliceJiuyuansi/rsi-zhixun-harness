@@ -77,7 +77,7 @@ def replay(root, tmp, action):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_guarded"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     args = parser.parse_args()
     archive = ROOT/"dist"/(args.version+".zip")

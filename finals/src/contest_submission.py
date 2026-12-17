@@ -1,6 +1,7 @@
 """One signal readout per round, with same-split and host acceptance gates."""
 
 from functools import lru_cache
+from hashlib import file_digest
 from pathlib import Path
 import os
 import tempfile
@@ -10,7 +11,7 @@ import time
 from baselines.model import Model, checkpoint_digest
 from baselines.predict import predict as infer
 import decision as d
-from baselines.data import json_value, sha256, MAX_BYTES
+from baselines.data import json_value, MAX_BYTES
 import signals
 import drift
 import selector as sel
@@ -19,7 +20,13 @@ import numpy as np
 
 @lru_cache(maxsize=2)
 def load(path):
-    return Model.load(path)
+    model = Model.load(path)
+    head = model.meta.get("signal_v5", {})
+    if model.meta.get("profile") == "B" and "transfer" in head:
+        # Inference-only instance. Keep training and serialized metadata intact.
+        for key in ("mean", "scale", "weights", "threshold"):
+            head[key] = np.asarray(head[key])
+    return model
 
 
 def predict(sample, model_dir):
@@ -28,7 +35,10 @@ def predict(sample, model_dir):
     if not paths:
         paths = [str(p.relative_to(root)) for p in root.rglob("*.npz")]
     (name,) = [p for p in paths if p.endswith(".npz")]
-    path = (root / name).resolve()
+    path = root / name
+    # A direct, non-symlink child of the resolved directory is canonical.
+    if name != path.name or path.is_symlink():
+        path = path.resolve()
     path.relative_to(root)
     out = infer(load(path), sample.inputs)["outputs"]
     if sample.task == "classification":
@@ -83,8 +93,46 @@ class Session:
     def read_splits(self, data):
         if self.meta["profile"] == "A":
             return signals.splits(self.meta, data, self.state)
-        self.transfer_data = drift.splits(self.parent, data, self.state)
+        self.transfer_data = drift.splits(self.parent, data, self.state,
+                                          reset=self.report.get("projection_reset", False))
+        train, val = self.transfer_data
+        if self.meta["profile"] == "B" and train["projected"]:
+            # Never train on an ambiguous delta or silently lose the fresh gate.
+            if (not train.get("transition") or train["transition"] != val.get("transition")
+                    or train["new"].any() != val["new"].any()):
+                train["new"][:] = val["new"][:] = False
+                self.report["projection_reset"] = True
+        if self.meta["profile"] == "C" and train["projected"]:
+            # The anchor alone cannot prove that both splits are current.
+            previous = next((row for row in self.recent
+                             if row["round"] == self.rnd.round_index - 1), {})
+            aligned = (train["previous_digest"] and val["previous_digest"]
+                       and train["previous_digest"] == previous.get("train")
+                       and val["previous_digest"] == previous.get("projection")
+                       and train["transition"] == val["transition"] in ("same", "append")
+                       and train["new"].any() == val["new"].any())
+            if not aligned:
+                train["new"][:] = val["new"][:] = False
+                self.report["projection_reset"] = True
         return self.transfer_data
+
+    def previous_b(self):
+        # The workspace can be several rounds old when an upload was skipped.
+        # Only the host's immediately preceding record can attest to this pair.
+        for item in reversed(self.history):
+            cfg = item.get("configuration")
+            if not isinstance(cfg, dict) or cfg.get("round") != self.rnd.round_index - 1:
+                continue
+            if (cfg.get("policy") == d.VERSION and cfg.get("dataset") == "B"
+                    and cfg.get("selected_id") == self.selected_id and cfg.get("state_saved") is True
+                    and isinstance(cfg.get("results"), dict) and isinstance(cfg.get("selected"), str)
+                    and isinstance(cfg["results"].get(cfg["selected"], {}), dict)
+                    and cfg.get("b_projection_sha256")
+                    and cfg["b_projection_sha256"] == drift.projection_digest(self.state, cfg)):
+                return cfg
+            break
+        self.report["projection_reset"] = True
+        return None
 
     def run(self):
         contract = self.rnd.task
@@ -97,7 +145,20 @@ class Session:
             raise ValueError(f"task contract mismatch for {self.rnd.dataset_key}")
         data = self.rnd.data
         train = val = None
-        cached = self.cached_measurement(data)
+        projected_b = self.meta["profile"] == "B" and self.meta.get("signal_v5", {}).get("anchor")
+        last = self.previous_b() if projected_b else None
+        cached = None if self.report.get("projection_reset") else self.cached_measurement(data)
+        if (cached and self.meta["profile"] == "C" and self.meta.get("signal_v5", {}).get("anchor")
+                and not all((self.state / f"{name}-projection.npz").is_file() for name in ("train", "validation"))):
+            # A cached A8 exits before read_splits. Rebuild both masks and remeasure together.
+            self.report["projection_reset"] = True
+            cached = None
+        if cached and last:
+            metrics = last["results"].get(last["selected"], {}).get("val", last.get("parent_metrics"))
+            if (cached.get("new_train") != last.get("new_train") or cached["metrics"] != metrics
+                    or cached["train"] != last["train_sha256"] or cached["val"] != last["validation_sha256"]
+                    or cached["val_n"] != last.get("val_n")):
+                cached = None
         if cached:
             parent_score, val_n = cached["metrics"], cached["val_n"]
             self.report.update(train_sha256=cached["train"], validation_sha256=cached["val"],
@@ -113,7 +174,11 @@ class Session:
             opts, obs = signals.menu(self.meta, self.report["train_sha256"], parent_score,
                                      self.recent, self.rnd.round_index)
         else:
-            added = cached.get("new_train", 0) if cached else int(train["new"].sum())
+            if cached:
+                added = cached.get("new_train", 0)
+            else:
+                assert train is not None
+                added = int(train["new"].sum())
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
@@ -163,6 +228,11 @@ class Session:
             if (train["sha256"], val["sha256"]) != (self.report["train_sha256"], self.report["validation_sha256"]):
                 raise ValueError("public splits changed during decision")
             self.report["cache_hits"] = train["cache_hits"] + val["cache_hits"]
+            if self.report.get("projection_reset"):
+                # The cached measurement may be valid even when a projection was lost.
+                self.report.update(new_train=0, new_validation=0, intervention=False,
+                                   parent_metrics=signals.measure(self.parent, val))
+                return self.finish("hold", "跨轮投影缺失或过期，重建后等待新增样本")
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 child = signals.fit(self.parent, train, opts[key])
@@ -173,7 +243,7 @@ class Session:
                 thermal = not update and self.meta["profile"] == "C"
                 gradients = child.meta["steps"] - self.meta["steps"] if thermal else 0
                 kind = "thermal_solve_and_mlp" if thermal else "linear_solve"
-                result = dict(spec=opts[key], steps=2 + gradients if thermal else 1,
+                result: dict = dict(spec=opts[key], steps=2 + gradients if thermal else 1,
                               update_kind="median_residual" if update else kind, value=value, val=measured,
                               source=self.calls[0]["call_id"] if not why else "fallback",
                               gain=self.gain(value))
@@ -220,7 +290,9 @@ class Session:
                     return None
                 if "sizes" in doc and doc["sizes"][key] != src.stat().st_size:
                     return None
-                if sha256(src.read_bytes()) != doc[key]:
+                with src.open("rb") as stream:
+                    digest = "sha256:" + file_digest(stream, "sha256").hexdigest()
+                if digest != doc[key]:
                     return None
             if doc["val_n"] > 0 and math.isfinite(doc["metrics"][self.metric]):
                 return doc
@@ -347,6 +419,10 @@ class Session:
         self.report["state_saved"] = not self.near_deadline() and d.save(
             self.rnd, self.state, self.recent, self.report
         )
+        if self.meta["profile"] == "B" and self.report["state_saved"]:
+            selected_model = self.child if key != "P" else self.parent
+            if selected_model.meta.get("signal_v5", {}).get("anchor"):
+                self.report["b_projection_sha256"] = drift.projection_digest(self.state, self.report)
         self.rnd.finish(
             selected_artifact_id=self.selected_id,
             reason=reason,

@@ -14,9 +14,9 @@ PLANS = {
 METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "工况温差核回归"}
 
 
-def features(signal, stats):
+def features(signal, stats, *, centered=False):
     if signal.ndim == 1:
-        x = signal - signal.mean()
+        x = signal if centered else signal - signal.mean()
         power = np.abs(np.fft.rfft(x)[1:]) ** 2
         if len(x) == 1024:
             envelope = np.abs(np.fft.rfft(x*x)[1:129]) ** 2
@@ -122,7 +122,7 @@ def menu(meta, train_hash, metrics, recent, number):
     task = meta["profile"]
     head = meta.get("signal_v5", {})
     same = head.get("train") == train_hash
-    opts = {k: v for k, v in PLANS[task].items() if not same or head.get("spec") != v}
+    opts: dict = {k: v for k, v in PLANS[task].items() if not same or head.get("spec") != v}
     if same or (task == "A" and metrics["macro_f1"] == 1):
         opts["A8"] = None
     if task == "A":

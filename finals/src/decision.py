@@ -3,7 +3,7 @@
 from baselines.data import json_value
 
 
-VERSION = "lora_ver8"
+VERSION = "lab60_guarded"
 from selector import dump as encode, small as compact
 
 
@@ -85,10 +85,17 @@ def save(rnd, state, recent, report):
     memory = dict(policy=VERSION, dataset=rnd.dataset_key, recent=recent[-9:] + [experience(report)])
     try:
         (state / "policy.json").write_text(encode(memory), encoding="utf-8")
+        limit = min(rnd.limits.get(k, 512 * 1024**2) for k in ("state_bytes", "state_upload_bytes_per_round"))
         size = sum(p.stat().st_size for p in state.rglob("*") if p.is_file())
+        if size > limit and rnd.dataset_key == "B":
+            # This includes cached rounds where no new projection was written.
+            from drift import drop_prefixes
+            drop_prefixes(state)
+            report["projection_bytes"] = sum(p.stat().st_size for p in state.glob("*-projection.npz"))
+            size = sum(p.stat().st_size for p in state.rglob("*") if p.is_file())
     except OSError:
         return False
-    if size <= min(rnd.limits.get(k, 512 * 1024**2) for k in ("state_bytes", "state_upload_bytes_per_round")):
+    if size <= limit:
         rnd.save_state(state)
         return True
     return False

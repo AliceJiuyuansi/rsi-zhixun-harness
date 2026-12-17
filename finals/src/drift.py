@@ -2,7 +2,8 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
-from zipfile import BadZipFile
+import zlib
+from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 from baselines.data import read_dataset
@@ -162,23 +163,83 @@ def predict(model, x):
     return corrected(model.meta, project(model, x))
 
 
-def _lookup(path, anchor):
-    if not anchor or not path.is_file() or path.stat().st_size > 4*1024**2:
+_CORE = ("anchor", "digest", "new", "keys", "values")
+_MAX_PROJECTION = 4 * 1024**2
+
+
+def projection_digest(state, report):
+    """Bind both B indices to SDK history, independent of optional ZIP members."""
+    h = sha256()
+    try:
+        for name in ("train", "validation"):
+            digest = report.get(name + "_sha256")
+            if not isinstance(digest, str):
+                return None
+            h.update(digest.encode())
+            path = state / (name + "-projection.npz")
+            if not path.is_file() or path.stat().st_size > _MAX_PROJECTION:
+                return None
+            with ZipFile(path) as f:
+                for key in _CORE:
+                    member = f.getinfo(key + ".npy")
+                    if member.file_size > _MAX_PROJECTION:
+                        return None
+                    h.update(sha256(f.read(member)).digest())
+    except (OSError, ValueError, KeyError, BadZipFile, EOFError, RuntimeError, zlib.error):
+        return None
+    return h.hexdigest()
+
+
+def drop_prefixes(state):
+    """Repack only local B projections, without reading the optional member."""
+    for path in state.glob("*-projection.npz"):
+        try:
+            with path.open("rb") as stream, np.load(stream, allow_pickle=False) as f:
+                if "prefix" not in f.files:
+                    continue
+                core = {k: f[k] for k in _CORE}
+        except (OSError, ValueError, TypeError, KeyError, BadZipFile, EOFError):
+            continue
+        np.savez(path, **core)
+
+
+def _read_prefix(f, digest, keys):
+    # The hint is expendable. A malformed member (including a bad CRC) must
+    # never invalidate an otherwise usable row index.
+    try:
+        if f.zip.getinfo("prefix.npy").file_size > 1024:
+            return 0, None
+        field = f["prefix"]
+        if field.shape == (2,) and field.dtype.kind == "U":
+            size, seal = field.tolist()
+            if size.isdecimal() and seal == sha256(digest.encode() + keys.tobytes()).hexdigest():
+                return int(size), digest
+    except Exception:
+        # NumPy and zipfile expose several decoder-specific exceptions.
+        pass
+    return 0, None
+
+
+def _lookup(path, anchor, projection):
+    if not anchor or not path.is_file() or path.stat().st_size > _MAX_PROJECTION:
         return {}, set(), None
     try:
-        with np.load(path, allow_pickle=False) as f:
+        with path.open("rb") as stream, np.load(stream, allow_pickle=False) as f:
             if f["anchor"].item() != anchor:
                 return {}, set(), None
             keys, values, flags = f["keys"], f["values"], f["new"]
             if (keys.dtype != np.dtype("V16") or values.shape != (len(keys), 2)
                     or flags.shape != (len(keys),) or not np.isfinite(values).all()):
                 return {}, set(), None
-            return dict(zip(keys.tolist(), values)), set(keys[flags].tolist()), f["digest"].item()
-    except (OSError, ValueError, KeyError, IndexError, BadZipFile, EOFError):
+            digest = f["digest"].item()
+            if "prefix" in f.files and isinstance(digest, str):
+                projection["prefix"] = _read_prefix(f, digest, keys)
+            return dict(zip(keys.tolist(), values)), set(keys[flags].tolist()), digest
+    except (OSError, ValueError, TypeError, KeyError, IndexError, BadZipFile, EOFError):
         return {}, set(), None
 
 
-def splits(model, data, state):
+def splits(model, data, state, *, reset=False):
     meta = model.meta
     anchor = meta.get("signal_v5", {}).get("anchor")
     args = (meta["task"], meta["classes"], meta["paths"])
@@ -187,8 +248,9 @@ def splits(model, data, state):
         stats = dict(gram=np.zeros((26, 26)), rhs=np.zeros((26, 2)))
     def load(name, path, fit_stats=None):
         file = state / (name+"-projection.npz")
-        old, prior, digest = _lookup(file, anchor)
-        projection = dict(lookup=old, model=model if anchor else None)
+        projection: dict = dict(model=model if anchor else None)
+        old, prior, digest = _lookup(file, None if reset else anchor, projection)
+        projection["lookup"] = old
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
         keys = projection["keys"]
         if not old or not any(k in old for k in keys):
@@ -197,6 +259,15 @@ def splits(model, data, state):
             mask = np.array([k in prior for k in keys])
         else:
             mask = np.array([k not in old for k in keys])
+        if anchor and meta["profile"] == "B":
+            # Unique row IDs make a full hit on all old keys a subset test.
+            if old and split["cache_hits"] == len(old):
+                split["transition"] = "same" if len(keys) == len(old) else "append"
+        if anchor and meta["profile"] == "C":
+            current = set(keys)
+            split["previous_digest"] = digest
+            split["transition"] = ("same" if current == old.keys() else
+                                   "append" if old and old.keys() < current else "unknown")
         split.update(projected=bool(anchor), new=mask, keys=keys, file=file)
         return split
     train = TrainingSplit(load("train", data.train_path, stats))
@@ -212,8 +283,15 @@ def save_projection(selected, splits):
     if anchor:
         for split in splits:
             values = split["x"] if split["projected"] else project(selected, split["x"])
-            np.savez(split["file"], anchor=anchor, digest=split["sha256"], new=split["new"],
-                     keys=np.array(split["keys"], dtype="V16"), values=values)
+            keys = np.array(split["keys"], dtype="V16")
+            extra = {}
+            if selected.meta["profile"] == "B":
+                seal = sha256(split["sha256"].encode() + keys.tobytes()).hexdigest()
+                extra["prefix"] = [str(split["size"]), seal]
+            core = dict(anchor=anchor, digest=split["sha256"], new=split["new"], keys=keys, values=values)
+            np.savez(split["file"], **core, **extra)
+            if extra and split["file"].stat().st_size > _MAX_PROJECTION:
+                np.savez(split["file"], **core)
 
 
 def measure(model, val):
@@ -253,7 +331,7 @@ def menu(meta, train_hash, metrics, history, number, fresh_n):
     tried = {r["choice"] for r in history if r["train"] == train_hash
              and r.get("steps") and not r["accepted"]}
     if cold or (head["train"] != train_hash and fresh_n):
-        opts = {k: v for k, v in plans.items() if k not in tried}
+        opts: dict = {k: v for k, v in plans.items() if k not in tried}
     else:
         opts = {}
     if not opts or tried:
