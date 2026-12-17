@@ -1,12 +1,13 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前推荐入口为 [lora_ver3_2](src/contest_submission.py)。本目录只含参赛源码、版本映射、构建和输入检查工具。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver4](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
 ## 选择版本
 
 | 构建参数 | 用途 |
 |---|---|
-| `lora_ver3_2` | 当前主版本。A 保留 Ball/Outer 候选，B、C 延续原策略。数据解码失败显式报错，记录已完成的训练步数 |
+| `lora_ver4` | 保留 A、B 的决策逻辑。为 C 新增 P8 普通采样、L1 小步更新和 D1 偏差修正，并跨阶段记住动作成败 |
+| `lora_ver3_2` | 上一发布版。A 保留 Ball/Outer 候选，B、C 延续原策略。数据解码失败显式报错，记录已完成的训练步数 |
 | `qwen-harness-v2-signal-v4` | 原始 Qwen Harness 对照，只替换输入解码器 |
 | `starter-test-signal-v4` | 现场赛起始示例 |
 | `lora_ver1-signal-v4` | 第一版残差策略 |
@@ -15,12 +16,17 @@
 
 [版本映射](packages.json)按文件选择共享实现或 variants 下的历史实现。v2 的 gated、reuse 从 full 切换 MODE，v3_1 与 v3 复用同一映射。所有版本共用官方 v4 的 [data.py](src/baselines/data.py)。保留历史版本的候选和错误处理逻辑，排查新问题优先使用主版本。
 
+## C 的候选和记忆
+
+每轮最多训练一个候选。P8 使用原始样本、8 遍、学习率 0.003、批量 64，取最终权重。L1 使用原始样本、3 遍、学习率 0.00075。D1 使用 3 遍和学习率 0.001，根据当前验证偏差方向，在训练集选取同方向误差较大的样本，最多追加 20%。同一父件候选失败后轮换方法。跨阶段摘要只保留最近三次动作、相对其各自父件的增益、采纳状态和偏差方向。严格增益验收仍只在本轮验证集上进行。旧模型或越界动作按本轮菜单回退，记录回退原因，不计为有效模型选项。
+
 ## 构建和复核
 
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver3_2
+python finals/package.py lora_ver4
+python finals/test_v4.py
 python finals/package.py all
 (cd finals/dist && sha256sum -c ../SHA256SUMS)
 python finals/check_inputs.py /path/to/v4 /path/to/checkpoints

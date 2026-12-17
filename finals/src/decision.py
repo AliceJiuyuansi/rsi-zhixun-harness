@@ -3,7 +3,7 @@
 from baselines.data import json_value
 
 
-VERSION = "lora_ver3_2"
+VERSION = "lora_ver4"
 from selector import dump as encode, small as compact
 
 
@@ -22,6 +22,7 @@ def experience(report):
             accepted=report["selected"] != "P",
             selected=report["selected"],
             metric=report.get("before") if report["selected"] == "P" else result.get("value"),
+            bias=result.get("val", {}).get("bias"),
             steps=result.get("steps", 0),
             cost_seconds=report["cost_seconds"],
             fallback=report.get("fallback_reason"),

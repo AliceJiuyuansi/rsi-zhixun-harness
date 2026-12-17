@@ -4,3 +4,9 @@ generated/
 *.jsonl
 *.zip
 .env*
+
+private/
+**/record.json
+**/sampler.txt
+**/weights.json
+**/run.json

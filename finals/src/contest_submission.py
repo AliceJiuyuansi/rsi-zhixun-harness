@@ -129,6 +129,12 @@ class Session:
             opts, obs = task_a.configure(self.parent, train, opts, obs)
             if "pair_rule" not in obs and MODE in ("gated", "reuse"):
                 obs = sel.narrow(obs)
+        elif self.meta["profile"] == "C":
+            import task_c
+            opts, obs = task_c.configure(
+                self.parent, train, opts, obs, self.recent, self.report["parent_sha256"]
+            )
+            self.report.update(c_policy=obs["c_policy"], allowed=list(obs["choices"]))
         elif MODE in ("gated", "reuse"):
             obs = sel.narrow(obs)
         self.report["mode"] = MODE
@@ -162,7 +168,8 @@ class Session:
                 )
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
-                child, result = r.trial(self.parent, train, val, opts[key], self.near_deadline)
+                trial = task_c.trial if self.meta["profile"] == "C" else r.trial
+                child, result = trial(self.parent, train, val, opts[key], self.near_deadline)
                 result.update(
                     source=self.calls[0]["call_id"] if not why else "fallback",
                     gain=r.gain(self.metric, result["value"], self.before),

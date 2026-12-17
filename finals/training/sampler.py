@@ -1,0 +1,155 @@
+"""Opt-in PyTRiO SFT and matched-seed prompt evaluation. No contest credentials in source."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import json
+import math
+import os
+from pathlib import Path
+import random
+import re
+import sys
+import time
+
+from jinja2.sandbox import SandboxedEnvironment
+from tokenizers import Tokenizer
+import pytrio as trio
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+import selector as s
+
+MODEL = "Qwen/Qwen3.5-4B"
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def save(path, obj):
+    with path.open("x") as f:
+        f.write(s.dump(obj) + "\n")
+
+
+def append(path, obj):
+    with path.open("a") as f:
+        f.write(s.dump(obj) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def prompt(row):
+    msgs = s.messages(row["obs"])
+    assert sha256(s.dump(msgs).encode()).hexdigest() == row["prompt"]
+    assert row["label"] in row["obs"]["choices"]
+    text = template.render(messages=msgs, add_generation_prompt=True, enable_thinking=False)
+    return text, tok.encode(text, add_special_tokens=False).ids
+
+
+def datum(row):
+    text, pre = prompt(row)
+    full = text + s.dump(dict(choice=row["label"])) + "<|im_end|>"
+    ids = tok.encode(full, add_special_tokens=False).ids
+    if ids[:len(pre)] != pre or len(ids) > 2048:
+        raise ValueError("unexpected template")
+    weights = [0.0]*(len(pre)-1) + [1.0]*(len(ids)-len(pre))
+    return trio.Datum(model_input=trio.ModelInput.from_ints(ids[:-1]),
+                      loss_fn_inputs={"target_tokens": ids[1:], "weights": weights}), len(weights), int(sum(weights))
+
+
+def train():
+    subset = [r for r in rows if r["split"] == "train"]
+    data = [datum(row) for row in subset]
+    cfg = dict(model=MODEL, rank=16, seed=417, lr=0.0001, epochs=3, batch=8,
+               task="all", ids=[r["id"] for r in subset], source=audit["sha256"],
+               tokenizer=digest(args.tokenizer/"tokenizer.json"), template=digest(args.tokenizer/"tokenizer_config.json"),
+               input_tokens=sum(x[1] for x in data), supervised=sum(x[2] for x in data),
+               policy="lora_ver4", archive=digest(ROOT/"dist/lora_ver4.zip"))
+    print(len(data), cfg["input_tokens"], cfg["supervised"], flush=True)
+    if not args.execute:
+        return
+    run.mkdir(parents=True, exist_ok=False)
+    save(run/"config.json", cfg)
+    service = trio.ServiceClient()
+    client = service.create_lora_training_client(MODEL, rank=cfg["rank"], seed=cfg["seed"])
+    uid = client.training_run_cuid
+    save(run/"run.json", dict(run=uid))
+    for epoch in range(cfg["epochs"]):
+        order = list(range(len(data)))
+        random.Random(cfg["seed"]+epoch).shuffle(order)
+        for offset in range(0, len(data), cfg["batch"]):
+            idx = order[offset:offset+cfg["batch"]]
+            batch = [data[i] for i in idx]
+            fb = client.forward_backward([d[0] for d in batch], "cross_entropy", auto_shift=False).result(timeout=240)
+            supervised = sum(d[2] for d in batch)
+            if fb.metrics.get("token_count") != supervised or not math.isfinite(fb.metrics["loss_mean"]):
+                raise ValueError("supervision check failed")
+            opt = client.optim_step(trio.AdamParams(learning_rate=cfg["lr"])).result(timeout=240)
+            append(run/"train.jsonl", dict(epoch=epoch, offset=offset, run=uid, metrics=fb.metrics,
+                   ids=[subset[i]["id"] for i in idx], supervised=supervised, optim=opt.model_dump(mode="json")))
+            print(epoch+1, offset, fb.metrics["loss_mean"], flush=True)
+    path = client.save_weights_for_sampler(args.name).result(timeout=240).path
+    save(run/"saved.json", dict(uri=path, run=uid))
+    ck = service.create_rest_client().list_checkpoints(uid).result(timeout=60).model_dump(mode="json")
+    if not any(x["path"] == path and x["checkpoint_type"] == "sampler" for x in ck["checkpoints"]):
+        raise ValueError("saved URI not confirmed")
+    save(run/"weights.json", dict(uri=path, run=uid, checkpoints=ck))
+    print(path, flush=True)
+
+
+def compare():
+    dev = [r for r in rows if r["split"] == "dev"]
+    assert not set(read(run/"config.json")["ids"]).intersection(r["id"] for r in dev)
+    if not args.execute:
+        return
+    service = trio.ServiceClient()
+    for name, path in [("base", None), ("sampler", read(run/"weights.json")["uri"])]:
+        out = run/(name+".jsonl")
+        prior = {r["id"]:r["prompt"] for r in map(json.loads,out.read_text().splitlines())} if out.exists() else {}
+        if all(prior.get(r["id"]) == r["prompt"] for r in dev):
+            continue
+        client = service.create_sampling_client(MODEL, model_path=path)
+        def infer(row):
+            _, ids = prompt(row)
+            start = time.monotonic()
+            result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=trio.SamplingParams(
+                max_tokens=40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=180)
+            seq, = result.sequences
+            raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
+            choice, error = s.parse(raw, row["obs"]["choices"])
+            if error and row["task"] == "C":
+                choice = row["obs"]["c_policy"]["default"]
+            gain = min(row["rewards"][choice])
+            return dict(id=row["id"], task=row["task"], model=path or MODEL, prompt=row["prompt"],
+                        sampling_run=client.sampling_run_cuid, raw=raw, choice=choice, fallback=error,
+                        target=row["label"], gain=gain, accepted=gain > 0,
+                        input=result.input_tokens, output=result.output_tokens, seconds=time.monotonic()-start)
+        with ThreadPoolExecutor(3) as pool:
+            for result in pool.map(infer,[r for r in dev if r["id"] not in prior]):
+                append(out, result)
+                print(name, result["id"], result["choice"], flush=True)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["train", "compare"])
+    parser.add_argument("panel", type=Path)
+    parser.add_argument("tokenizer", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("name")
+    parser.add_argument("--execute", action="store_true", help="start paid PyTRiO calls")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-z0-9-]{3,60}",args.name):
+        raise ValueError("sampler name")
+    run = args.output / args.name
+    audit = read(args.panel/"audit.json")
+    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] == "lora_ver4"
+    rows = read(args.panel/"meta.json")
+    tok = Tokenizer.from_file(str(args.tokenizer/"tokenizer.json"))
+    template = SandboxedEnvironment().from_string(read(args.tokenizer/"tokenizer_config.json")["chat_template"])
+    (train if args.action == "train" else compare)()

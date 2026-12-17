@@ -1,0 +1,27 @@
+# lora_ver4 的训练和实验记录
+
+训练数据只从各任务的 public/train.jsonl 读取。候选对照仅用于离线构造监督标签。现场每轮仍只训练一个分支。相对增益按同一父模型和同一数据划分计算，回归任务取 RMSE 相对下降，分类取 Macro-F1 增量。动作监督标注程序在每个父件上切换两套训练随机种子；每套中的所有候选共用种子。
+
+在仓库根目录执行。将 DATA 指向含 A、B、C 的 v4 目录，LOG 指向仓库外的私有记录目录，TOKENIZER 指向基础 Qwen 对应的 tokenizer.json 和 tokenizer_config.json 所在目录。先使用项目 Python 3.11、NumPy 1.26.4 和比赛 SDK 1.0.10 构建及准备训练面板，远程训练另用安装 pytrio 0.2.10、tokenizers 0.23.3、Jinja2 3.1.6 和 NumPy 的环境。所有密钥仅由本机 PyTRiO 认证配置提供。
+
+```sh
+umask 077
+python finals/package.py lora_ver4
+python finals/training/make_examples.py "$DATA" "$LOG/panel"
+# 切换至已认证的 PyTRiO 环境。每次训练使用新的编号，防止覆盖已有回执。
+NAME=lv4-abc-cmix-r16-e3-s417-02
+python finals/training/sampler.py train "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME"
+```
+
+上面只创建训练面板并检查序列，未发送付费任务。确认要运行后，以下两条带 --execute 的命令分别启动真实训练和配对推理，会产生平台费用。
+
+```sh
+python finals/training/sampler.py train "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME" --execute
+python finals/record_sampler.py "$LOG/$NAME" "$LOG/samplers" "$NAME"
+python finals/training/sampler.py compare "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME" --execute
+python finals/training/summarize.py "$LOG/panel" "$LOG/$NAME" "$LOG/$NAME.md"
+```
+
+命名顺序为代码代次、覆盖任务、策略、秩、遍数、随机种子、实验序号。训练目录保留参数、任务 ID、每步损失、训练样本编号、Sampler 回执、基础模型和微调模型逐条推理。record_sampler.py 将训练日志和云端任务及检查点相互核对，写入独立目录。其中 sampler.txt 的整行才是绑定路径。若已有经确认的训练记录 HTTPS 地址，可在归档时通过 --record-url 登记。
+
+只发布脱敏训练说明和校验值。私有凭据、Sampler 原始 URI、公开数据行、模型权重和逐条提示均不得提交。发布后在私有台账补记固定提交链接、ZIP SHA-256、代码标签和正式运行 ID。微调贡献以现场平台的绑定审核和测量为准。

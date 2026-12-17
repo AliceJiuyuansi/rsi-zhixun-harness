@@ -137,7 +137,14 @@ def messages(obs, kind="compact"):
         obs = {k: v for k, v in obs.items() if k != "history"}
     elif kind == "small":
         obs = {k: v for k, v in obs.items() if k not in ("history", "error", "trend", "psi")}
-    return [dict(role="system", content=SYSTEM), dict(role="user", content=dump(obs))]
+    system = SYSTEM
+    if "c_policy" in obs:
+        system = (
+            '只输出一个JSON对象，例如{"choice":"P8"}。仅从choices选一项，最小化发动机寿命RMSE。'
+            'A0为残差，A7加强短寿命和高估样本，P8原始均匀采样，L1低学习率，D1侧重纠偏，A8跳过。'
+            'recent仅用于判断策略趋势，gain正为当轮改善，bias正为高估。证据不足时用default。'
+        )
+    return [dict(role="system", content=system), dict(role="user", content=dump(obs))]
 
 
 def narrow(obs):
@@ -154,6 +161,8 @@ def choose(rnd, obs, calls):
     reply = rnd.model(msg, max_tokens=min(40, rnd.max_output_tokens), temperature=0, enable_thinking=False)
     raw = reply.text
     choice, why = parse(raw, obs["choices"])
+    if why and "c_policy" in obs:
+        choice = obs["c_policy"]["default"]
     usage = reply.response.get("usage") or {}
     calls.append(
         dict(

@@ -1,5 +1,5 @@
 {
-  "lora_ver3_2": {
+  "lora_ver4": {
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "src/contest_submission.py",
     "src/decision.py": "src/decision.py",
@@ -7,6 +7,21 @@
     "src/residual.py": "src/residual.py",
     "src/choices.py": "src/choices.py",
     "src/selector.py": "src/selector.py",
+    "src/task_a.py": "src/task_a.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/task_c.py": "src/task_c.py"
+  },
+  "lora_ver3_2": {
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver3_2/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver3_2/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/residual.py": "src/residual.py",
+    "src/choices.py": "src/choices.py",
+    "src/selector.py": "variants/lora_ver3_2/src/selector.py",
     "src/task_a.py": "src/task_a.py",
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "src/baselines/data.py",
@@ -42,7 +57,7 @@
     "src/evidence.py": "src/evidence.py",
     "src/residual.py": "variants/lora_ver2/src/residual.py",
     "src/choices.py": "src/choices.py",
-    "src/selector.py": "src/selector.py",
+    "src/selector.py": "variants/lora_ver3_2/src/selector.py",
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver2/src/baselines/model.py",
@@ -55,7 +70,7 @@
     "src/evidence.py": "src/evidence.py",
     "src/residual.py": "src/residual.py",
     "src/choices.py": "src/choices.py",
-    "src/selector.py": "src/selector.py",
+    "src/selector.py": "variants/lora_ver3_2/src/selector.py",
     "src/task_a.py": "src/task_a.py",
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "src/baselines/data.py",
