@@ -1,5 +1,15 @@
 # 训练和实验记录
 
+## lora_ver7
+
+沿用下方环境、数据和已登记的 lv4 权重。此版本没有新建大模型训练任务。对比 v6 与 v7 的固定动作回放时，先运行 `python finals/package.py all`，再分别执行以下命令。strong 与 v7 均优先选择 B 的 A2、C 的 A7。版本对应的参数由各自 ZIP 决定。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python finals/training/replay_transfer.py "$DATA" strong "$LOG/replay-v6"
+python finals/training/replay_transfer.py "$DATA" v7 "$LOG/replay-v7"
+```
+
 ## lora_ver6
 
 在仓库根目录使用下文的 DATA、LOG、TOKENIZER 和两套 Python 环境。LOG 指向空的私有记录目录。第一组命令只做 CPU 反事实实验和训练输入检查。若已生成其他版本的同名包，先将旧制品单独归档。

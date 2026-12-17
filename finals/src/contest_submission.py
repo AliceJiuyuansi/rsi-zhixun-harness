@@ -165,8 +165,11 @@ class Session:
                 measured = signals.measure(child, val)
                 update = train.get("projected", False)
                 value = measured[self.metric]
-                result = dict(spec=opts[key], steps=2 if not update and self.meta["profile"] == "C" else 1,
-                              update_kind="median_residual" if update else "linear_solve", value=value, val=measured,
+                thermal = not update and self.meta["profile"] == "C"
+                gradients = child.meta["steps"] - self.meta["steps"] if thermal else 0
+                kind = "thermal_solve_and_mlp" if thermal else "linear_solve"
+                result = dict(spec=opts[key], steps=2 + gradients if thermal else 1,
+                              update_kind="median_residual" if update else kind, value=value, val=measured,
                               source=self.calls[0]["call_id"] if not why else "fallback",
                               gain=self.gain(value))
                 d.encode(result)

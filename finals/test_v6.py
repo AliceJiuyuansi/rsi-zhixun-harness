@@ -42,6 +42,13 @@ def check(root, task, tmp):
     state.mkdir()
     train, val = drift.splits(parent, data, state)
     first = signals.fit(parent, train, signals.PLANS[task]["A0"])
+    if task == "C":
+        assert first.meta["epochs"] == parent.meta["epochs"] + 2
+        assert first.meta["steps"] == parent.meta["steps"] + 2*((len(train["y"])-1)//parent.meta["batch_size"]+1)
+        head = first.meta["signal_v5"]
+        outside = np.array([[-100., 100.], [100., -100.]])
+        edges = outside.clip(head["lower"], head["upper"])
+        np.testing.assert_array_equal(drift._thermal_kernel(outside, head), drift._thermal_kernel(edges, head))
     drift.save_projection(first, (train, val))
     for i, path in enumerate(paths):
         path.write_bytes(b"".join(reversed(chunks[i])))
@@ -61,6 +68,12 @@ def check(root, task, tmp):
     np.testing.assert_array_equal(v["y"], raw["y"])
     for action, spec in drift.ADAPT[task].items():
         candidate = signals.fit(first, t, spec)
+        if task == "C":
+            assert candidate.meta["steps"] == first.meta["steps"]
+            assert candidate.meta["signal_v5"]["anchor"] == first.meta["signal_v5"]["anchor"]
+            projected = np.array([[0., 0.], [25., .01], [75., .02]])
+            assert np.max(abs(drift.corrected(candidate.meta, projected)-projected[:, 0].clip(
+                0, head["max_rul"]))) <= 5.00000001
         file = tmp/f"{task}-{action}.npz"
         candidate.save(file)
         loaded = Model.load(file)

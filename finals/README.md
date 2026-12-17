@@ -1,8 +1,10 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前开发版本为 [lora_ver6](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver7](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
-[lora_ver6 实验记录](records/lora_ver6.md) · B、C 的同父模型候选比较、五段回放、决策与资源测量。未进行现场正式评测。
+[lora_ver7 实验记录](records/lora_ver7.md) · C 的工况修正与受限校正。使用[已登记的持久化权重](records/lv4-abc-cmix-r16-e3-s417-01.md)。
+
+[lora_ver6 实验记录](records/lora_ver6.md) · B、C 的同父模型候选比较、五段回放、决策与资源测量。记录为发布时的离线结果。
 
 [lora_ver5 两轮对照与限制](records/lora_ver5.md) · 该版复用下方持久化权重。训练动作代码以各版本的菜单为准，不能跨版本解释。
 
@@ -12,6 +14,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver7` | A、B 沿用 v6。C 在训练范围内估计两路温度的寿命响应，按温差方向融合续训网络，限制局部修正 |
 | `lora_ver6` | 延续 A。B 处理强振动，C 结合两路温度与起点模型，按新增训练样本校正，缓存两列投影 |
 | `lora_ver5` | A 频带和平方信号谱分类，B 对数频带回归，C 飞行工况修正与核回归。最差组验收与跨轮缓存 |
 | `lora_ver4` | 保留 A、B 的决策逻辑。为 C 新增 P8 普通采样、L1 小步更新和 D1 偏差修正，并跨阶段记住动作成败 |
@@ -23,6 +26,10 @@
 | `lora_ver3-signal-v4`、`lora_ver3_1-signal-v4` | 第三版历史对照。原有差异仅涉及输入处理，统一解码后两包内容相同 |
 
 [版本映射](packages.json)按文件选择共享实现或 variants 下的历史实现。v2 的 gated、reuse 从 full 切换 MODE，v3_1 与 v3 复用同一映射。所有版本使用 v4 协议。历史版本通过 variants 固定解码实现。保留历史版本的候选和错误处理逻辑，排查新问题优先使用主版本。
+
+## lora_ver7 的 C 决策
+
+A0、A7 在首轮选择核参数和神经网络的最高权重。对同一个候选，先用训练数据计算工况响应，在初始神经网络上续训两遍，预测时组合两部分输出。后续仅在收到新训练样本时估计局部校正，A0 和 A7 对应 0.45 和 0.9 的强度。单次有效校正最多 5 个循环。延续 v6 的验收和宿主复核。两次求解和实际梯度更新步数合并记入首轮日志。
 
 ## lora_ver6 的决策和验收
 
@@ -45,7 +52,7 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver6
+python finals/package.py lora_ver7
 python finals/test_v6.py /path/to/v4
 python finals/test_v4.py
 python finals/test_v5.py /path/to/v4 /path/to/checkpoints

@@ -10,7 +10,7 @@ from evidence import TrainingSplit, _regression
 from signals import PLANS, WIDTH
 
 ADAPT = {"B": {"A0": {"strength": .5}, "A2": {"strength": .9}},
-         "C": {"A0": {"strength": .45}, "A7": {"strength": .8}}}
+         "C": {"A0": {"strength": .45}, "A7": {"strength": .9}}}
 
 
 def _health(x):
@@ -20,7 +20,10 @@ def _health(x):
 
 def _thermal_kernel(z, head):
     centers = np.asarray(head["centers"]).T
-    return np.exp(-head["spec"]["gamma"]*(z[:, :, None]-centers)**2).mean(1)
+    # Beyond the observed range the RBF would otherwise revert to the mean.
+    z = np.clip(z, head["lower"], head["upper"])
+    kernel = np.exp(-head["spec"]["gamma"]*(z[:, :, None]-centers)**2)
+    return .75*kernel[:, 0] + .25*kernel[:, 1]
 
 
 def _design(task, x, head):
@@ -53,12 +56,19 @@ def fit(parent, train, spec):
                              2.5*float(np.median(abs(p-np.median(p))))),
                              offset=float(np.clip(np.median(err), -limit, limit)),
                              strength=spec["strength"])
+        if task == "C":
+            # A narrow temperature band protects different engines. Transfer
+            # over a longer life range but bound the effective shift in cycles.
+            local = head["local"]
+            local.update(width=max(.008, 3*spread),
+                         radius=max(local["radius"], .5*head["max_rul"]),
+                         offset=float(np.clip(local["offset"], -5/spec["strength"], 5/spec["strength"])))
         head["train"] = train["sha256"]
         return child
     if spec not in PLANS[task].values():
         raise ValueError("unknown primary model")
     x, y = train["x"], train["y"]
-    head = dict(transfer=6, spec=spec, train=train["sha256"], max_rul=float(y.max()),
+    head = dict(transfer=7, spec=spec, train=train["sha256"], max_rul=float(y.max()),
                 bias=float(y.mean()))
     if task == "C":
         stats = train["condition"]
@@ -69,7 +79,11 @@ def fit(parent, train, spec):
     z = (raw-mean)/scale
     head.update(mean=mean.tolist(), scale=scale.tolist())
     if task == "C":
-        head["centers"] = z.tolist()
+        # One composite candidate. Continue its inherited MLP only on training rows.
+        child.fit(x[:, :18], y, 2)
+        head.update(centers=z.tolist(), lower=z.min(0).tolist(), upper=z.max(0).tolist(),
+                    prior_sha256=sha256(b"".join(child.params[k].tobytes()
+                                                 for k in sorted(child.params))).hexdigest())
         weights = np.linalg.solve(_thermal_kernel(z, head)+.1*np.eye(len(y)), y-y.mean())
     else:
         health = _health(x)
@@ -91,11 +105,12 @@ def project(model, x):
         out = _thermal_kernel(z, head) @ head["weights"] + head["bias"]
         out = out.clip(0, head["max_rul"])
         signature = z[:, 1]-z[:, 0]
-        # Use the starting MLP only when the two temperature responses disagree.
+        # Only positive secondary-channel divergence supports the MLP in the
+        # held-engine comparison. Fade it out as the thermal RUL approaches zero.
         _, logits = model.forward(model.normalized(x[:, :18]))
         prior = np.maximum(0, logits[:, 0]*model.meta["target_scale"]+model.meta["target_mean"])
-        mix = head["spec"]["mlp"] * np.clip((abs(signature)-.02)/.085, 0, 1)
-        out += mix*np.clip((out-12)/22, 0, 1)*(prior-out)
+        mix = head["spec"]["mlp"] * np.clip(signature/.035, 0, 1)
+        out += mix*np.clip((out-35)/12, 0, 1)*(prior-out)
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
         severity = np.max(_health(x)/head["threshold"], axis=1)

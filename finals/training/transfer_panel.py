@@ -8,6 +8,8 @@ import sys
 import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+# Keep the v6 supervision and its original action definitions reproducible.
+sys.path.insert(0, str(ROOT / "variants/lora_ver6/src"))
 from baselines.data import read_dataset
 from baselines.model import Model
 from evidence import TrainingSplit
