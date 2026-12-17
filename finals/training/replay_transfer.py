@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v7": {"B": "A2", "C": "A7"}, "v7-light": {"B": "A2", "C": "A0"},
+POLICIES = {"v8": {"B": "A2", "C": "A7"}, "v8-light": {"B": "A2", "C": "A0"},
+            "v7": {"B": "A2", "C": "A7"}, "v7-light": {"B": "A2", "C": "A0"},
             "v5": {"B": "A0", "C": "A7"}, "strong": {"B": "A2", "C": "A7"},
             "light": {"B": "A0", "C": "A0"}}
 
@@ -26,6 +27,8 @@ def replay(data, policy, output, tmp):
     archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
     if policy.startswith("v7"):
         archive = "lora_ver7.zip"
+    if policy.startswith("v8"):
+        archive = "lora_ver8.zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if f"{digest}  {archive}" not in (ROOT/"SHA256SUMS").read_text().splitlines():

@@ -57,18 +57,22 @@ def fit(parent, train, spec):
                              offset=float(np.clip(np.median(err), -limit, limit)),
                              strength=spec["strength"])
         if task == "C":
-            # A narrow temperature band protects different engines. Transfer
-            # over a longer life range but bound the effective shift in cycles.
+            # With at least four new observations, require a supermajority
+            # before extending the downward limit. Never magnify an increase.
+            consistent = len(err) >= 4 and np.mean(err < 0) >= .75
+            lower = -10 if consistent else -5
+            power = spec["strength"]
             local = head["local"]
-            local.update(width=max(.008, 3*spread),
+            local.update(width=float(np.clip(spread, .006, .025)),
                          radius=max(local["radius"], .5*head["max_rul"]),
-                         offset=float(np.clip(local["offset"], -5/spec["strength"], 5/spec["strength"])))
+                         offset=float(np.clip(local["offset"], lower/power, 5/power)),
+                         downward_limit=-lower)
         head["train"] = train["sha256"]
         return child
     if spec not in PLANS[task].values():
         raise ValueError("unknown primary model")
     x, y = train["x"], train["y"]
-    head = dict(transfer=7, spec=spec, train=train["sha256"], max_rul=float(y.max()),
+    head = dict(transfer=8, spec=spec, train=train["sha256"], max_rul=float(y.max()),
                 bias=float(y.mean()))
     if task == "C":
         stats = train["condition"]
@@ -80,6 +84,7 @@ def fit(parent, train, spec):
     head.update(mean=mean.tolist(), scale=scale.tolist())
     if task == "C":
         # One composite candidate. Continue its inherited MLP only on training rows.
+        head["initial"] = {k: v.tolist() for k, v in parent.params.items()}
         child.fit(x[:, :18], y, 2)
         head.update(centers=z.tolist(), lower=z.min(0).tolist(), upper=z.max(0).tolist(),
                     prior_sha256=sha256(b"".join(child.params[k].tobytes()
@@ -97,6 +102,18 @@ def fit(parent, train, spec):
     return child
 
 
+def _thermal_blend(thermal, signature, prior, initial, mix):
+    """Use the incoming network as a one-sided guard on high life estimates."""
+    positive = np.clip(signature/.035, 0, 1)*np.clip((thermal-35)/12, 0, 1)
+    estimate = thermal + mix*positive*(prior-thermal)
+    # Strong negative divergence was ignored by the earlier positive gate.
+    negative = np.clip((-signature-.030)/.012, 0, 1)*np.clip((thermal-30)/15, 0, 1)
+    # In the transition band rely on the initial estimate only if it is low.
+    transition = np.clip((signature-.005)/.012, 0, 1)*np.clip((.030-signature)/.015, 0, 1)
+    transition *= .8*np.clip((thermal-28)/15, 0, 1)*np.clip((50-initial)/8, 0, 1)
+    return estimate + (negative+transition)*np.minimum(initial-estimate, 0)
+
+
 def project(model, x):
     """These two numbers depend only on the input and the frozen training model."""
     head, task = model.meta["signal_v5"], model.meta["profile"]
@@ -105,12 +122,14 @@ def project(model, x):
         out = _thermal_kernel(z, head) @ head["weights"] + head["bias"]
         out = out.clip(0, head["max_rul"])
         signature = z[:, 1]-z[:, 0]
-        # Only positive secondary-channel divergence supports the MLP in the
-        # held-engine comparison. Fade it out as the thermal RUL approaches zero.
-        _, logits = model.forward(model.normalized(x[:, :18]))
-        prior = np.maximum(0, logits[:, 0]*model.meta["target_scale"]+model.meta["target_mean"])
-        mix = head["spec"]["mlp"] * np.clip(signature/.035, 0, 1)
-        out += mix*np.clip((out-35)/12, 0, 1)*(prior-out)
+        normalized = model.normalized(x[:, :18])
+        _, logits = model.forward(normalized)
+        start = head["initial"]
+        hidden = np.tanh(normalized @ start["w1"] + start["b1"])
+        initial = (hidden @ start["w2"] + start["b2"])[:, 0]
+        scale, bias = model.meta["target_scale"], model.meta["target_mean"]
+        out = _thermal_blend(out, signature, np.maximum(0, logits[:, 0]*scale+bias),
+                             np.maximum(0, initial*scale+bias), head["spec"]["mlp"])
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
         severity = np.max(_health(x)/head["threshold"], axis=1)
@@ -125,11 +144,17 @@ def corrected(meta, projection):
     out, signature = projection.T
     local = head.get("local")
     if local:
-        proximity = np.exp(-.5*((signature-local["center"])/local["width"])**2)
-        proximity *= np.exp(-.5*((out-local["level"])/local["radius"])**2)
+        distance = np.abs(signature-local["center"])/local["width"]
         if meta["profile"] == "C":
-            proximity *= np.clip(out/26, 0, 1)
-        out = out + local["strength"]*local["offset"]*proximity
+            distance = np.maximum(0, distance-1)
+        proximity = np.exp(-.5*distance**2)
+        proximity *= np.exp(-.5*((out-local["level"])/local["radius"])**2)
+        offset = local["strength"]*local["offset"]
+        if meta["profile"] == "C":
+            # Fade the extra downward allowance before the end of life.
+            offset = np.maximum(offset, -5-5*np.clip((out-20)/18, 0, 1))
+            proximity *= np.clip(out/18, 0, 1)
+        out = out + offset*proximity
     return out.clip(0, head["max_rul"])
 
 

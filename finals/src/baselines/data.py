@@ -1,4 +1,5 @@
 """Read only explicitly supplied public training/validation data."""
+from functools import lru_cache
 import base64
 import hashlib
 import json
@@ -88,6 +89,11 @@ def signal_features(inputs, signal=None):
     return result
 
 
+@lru_cache(maxsize=8)
+def _signal_schema(names):
+    return tuple(json.dumps([("key", k)], ensure_ascii=False, separators=(",", ":")) for k in names)
+
+
 def flatten(inputs, *, extend=False, stats=None):
     paths, values = [], []
     def visit(value, path, depth):
@@ -109,10 +115,20 @@ def flatten(inputs, *, extend=False, stats=None):
     if isinstance(inputs, dict) and ("cwru_f64le" in inputs or "ims_i16le_planes" in inputs or "flight_f64le" in inputs):
         signal = decode_signal(inputs)
         inputs = signal_features(inputs, signal)
+        # Only the known decoder constructs these flat keys. Cache the schema,
+        # never measurements or answers, across single-sample predictions.
+        names = tuple(sorted(inputs))
+        paths = list(_signal_schema(names))
+        for key in names:
+            value = inputs[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("invalid signal feature")
+            values.append(float(value))
     elif extend:
         raise ValueError("expected v4 waveform")
 
-    visit(inputs, [], 0)
+    else:
+        visit(inputs, [], 0)
     if not values or len(values) > 4096:
         raise ValueError("expected 1..4096 numeric features")
     if extend:

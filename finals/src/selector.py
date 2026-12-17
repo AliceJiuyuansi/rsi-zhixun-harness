@@ -155,6 +155,9 @@ def narrow(obs):
 
 
 def transfer_messages(obs):
+    if obs["signal"] == "hold":
+        return [dict(role="system", content='从choices选择，输出{"choice":"编号"}。A8保留。'),
+                dict(role="user", content=dump(obs))]
     system = '只输出{"choice":"候选编号"}，从choices选一项。A提高F1，B/C降低RMSE，A8保留。'
     if obs["task"] in ("B", "C"):
         system = '只从choices选一项，降低RMSE。仅输出{"choice":"编号"}。'

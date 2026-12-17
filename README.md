@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver7**。保留 A 分类和 B 轴承寿命估计。C 在温度测量超出训练范围时限制外推，并按温差的方向选择融合强度。[实验记录与限制](finals/records/lora_ver7.md)旧版对照和新版本均可直接从 main 构建。以下为前期比赛资料，旧推荐版本和环境不适用于本次现场赛。
+当前版本为 **lora_ver8**。A、B 沿用原预测方案。C 限制早期寿命高估，按新增训练样本的一致性调整修正幅度。[实验记录与限制](finals/records/lora_ver8.md)。旧版对照和新版本均可直接从 main 构建。以下为前期比赛资料，旧推荐版本和环境不适用于本次现场赛。
 
 ## 前期比赛记录
 

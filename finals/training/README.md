@@ -1,5 +1,20 @@
 # 训练和实验记录
 
+## lora_ver8
+
+在仓库根目录使用下方的环境，DATA 指向 v4 数据根目录，LOG 指向空的私有输出目录。A、B、C 各两轮真实推理的原始返回和回执仅作队内留档。以下命令使用固定动作，不发起网络请求。第一项回放包含 B 和 C，第二项逐台留出 C 的四台发动机。两个版本各用独立进程加载对应 ZIP。第二项只比较模型和验证门槛，运行时只给出已经释放的训练行。输出中的 adopted_after 以已完成的段号标记更新。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python finals/package.py all
+for n in 7 8; do
+  python finals/training/replay_transfer.py "$DATA" "v$n" "$LOG/v$n"
+  python finals/training/replay_engines.py "$DATA" "lora_ver$n" > "$LOG/engines$n.jsonl"
+done
+```
+
+[本版对照与限制](../records/lora_ver8.md)
+
 ## lora_ver7
 
 沿用下方环境、数据和已登记的 lv4 权重。此版本没有新建大模型训练任务。对比 v6 与 v7 的固定动作回放时，先运行 `python finals/package.py all`，再分别执行以下命令。strong 与 v7 均优先选择 B 的 A2、C 的 A7。版本对应的参数由各自 ZIP 决定。

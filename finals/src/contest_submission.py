@@ -117,6 +117,11 @@ class Session:
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
+        if self.metric == "macro_f1" and self.before == 1.0:
+            opts = {"A8": None}
+        if list(opts) == ["A8"]:
+            obs = dict(task=obs["task"], signal="hold", round=obs["round"],
+                       val=round(self.before, 5), choices=opts)
         obs = sel.small(obs)
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
@@ -335,9 +340,8 @@ class Session:
         receipt = dict(policy=d.VERSION, new_train=self.report.get("new_train", 0), checkpoint=selected.get("sha256", self.checkpoint),
                        train=self.report["train_sha256"], val=self.report["validation_sha256"],
                        val_n=self.report["val_n"], metrics=selected.get("val", self.report["parent_metrics"]))
-        if self.meta["profile"] != "A":
-            receipt["sizes"] = dict(train=Path(self.rnd.data.train_path).stat().st_size,
-                                    val=Path(self.rnd.data.validation_path).stat().st_size)
+        receipt["sizes"] = dict(train=Path(self.rnd.data.train_path).stat().st_size,
+                                val=Path(self.rnd.data.validation_path).stat().st_size)
         (self.state / "measured.json").write_text(d.encode(receipt), encoding="utf-8")
         self.report["projection_bytes"] = sum(f.stat().st_size for f in self.state.glob("*-projection.npz"))
         self.report["state_saved"] = not self.near_deadline() and d.save(

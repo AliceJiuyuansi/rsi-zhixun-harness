@@ -1,6 +1,8 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前开发版本为 [lora_ver7](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver8](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+
+[lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
 
 [lora_ver7 实验记录](records/lora_ver7.md) · C 的工况修正与受限校正。使用[已登记的持久化权重](records/lv4-abc-cmix-r16-e3-s417-01.md)。
 
@@ -14,6 +16,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver8` | C 增加起点网络保护和有条件的局部下调。压缩仅保留动作的输入 |
 | `lora_ver7` | A、B 沿用 v6。C 在训练范围内估计两路温度的寿命响应，按温差方向融合续训网络，限制局部修正 |
 | `lora_ver6` | 延续 A。B 处理强振动，C 结合两路温度与起点模型，按新增训练样本校正，缓存两列投影 |
 | `lora_ver5` | A 频带和平方信号谱分类，B 对数频带回归，C 飞行工况修正与核回归。最差组验收与跨轮缓存 |
@@ -52,7 +55,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver7
+python finals/package.py lora_ver8
+python finals/test_v8.py
 python finals/test_v6.py /path/to/v4
 python finals/test_v4.py
 python finals/test_v5.py /path/to/v4 /path/to/checkpoints
