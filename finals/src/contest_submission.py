@@ -174,7 +174,7 @@ class Session:
         if list(opts) == ["A8"]:
             obs = dict(task=obs["task"], signal="hold", round=obs["round"],
                        val=round(self.before, 5), choices=opts)
-        obs = sel.small(dict(obs, compact=True, word=True, route=True))
+        obs = sel.small(dict(obs, compact=True, word=True, route=True, robust=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
         choice, why = sel.choose(self.rnd, obs, self.calls)
@@ -196,6 +196,9 @@ class Session:
         self.hypothesis = f"检验 {choice} 对 {self.metric} 的影响，只有严格改善才晋升"
         if self.report.get("new_train"):
             self.hypothesis = f"检验 {choice} 能否改善新增数据并控制总体和最差分组误差"
+        if why and opts[choice] is not None:
+            self.report["rule_fallback"] = choice
+            self.hypothesis = f"模型输出无效，按预设候选 {choice} 训练并验收"
         if self.near_deadline():
             self.report["fallback_reason"] = "time_reserve"
             return self.finish("budget_hold", "预算不足以安全完成训练，保留父件")
@@ -252,7 +255,12 @@ class Session:
                             result["update_kind"] = "directional_forecast"
                     if self.meta["profile"] == "C":
                         local = child.meta["signal_v5"]["bank"][-1]
-                        if local.get("mode") == "window":
+                        if "alignment" in child.meta["signal_v5"]:
+                            result["alignment"] = child.meta["signal_v5"]["alignment"]
+                        if local.get("mode") == "aligned":
+                            result.update(update_kind="aligned", correction=local.copy(),
+                                          horizon=child.meta["signal_v5"].get("outlook"))
+                        elif local.get("mode") == "window":
                             result.update(update_kind="window", correction=local.copy())
                             if "velocity" in child.meta["signal_v5"]:
                                 result["velocity"] = child.meta["signal_v5"]["velocity"]
@@ -281,6 +289,9 @@ class Session:
                         result.update(cold_start=fleet_head["mode"], curves=len(fleet_head["lines"]),
                                       temporal_gate=True)
                         result["steps"] += len(fleet_head["lines"]) + 1
+                        if fleet_head.get("curves"):
+                            result["trajectory_count"] = len(fleet_head["curves"]["maps"])
+                            result["steps"] += result["trajectory_count"] + 1
                     if child.meta["signal_v5"].get("guard"):
                         result["cold_start"] = "bounded_gas_contrast"
                         result["steps"] += 1  # joint conditional projection
@@ -303,7 +314,8 @@ class Session:
             if not review["validation"]:
                 return self.finish("drift_hold", "新增、历史或分组验证未通过")
             if not review["passed"]:
-                return self.finish("forward_hold", "候选在寿命继续下降的压力测试中扩大偏差")
+                reason = "长期校准未改善" if review.get("reason") == "alignment" else "候选在寿命继续下降的压力测试中扩大偏差"
+                return self.finish("forward_hold", reason)
         if update and result["gain"] <= 0:
             self.report["recent_recovery"] = True
         if not update and not signals.guard(parent_score, measured):

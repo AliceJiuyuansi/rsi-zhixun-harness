@@ -247,6 +247,9 @@ def transfer_messages(obs):
                 body["x"] = [round(obs["val"], 3)] + obs.get("fleet", [])
                 if task == "A":
                     body["x"] += [None if a is None else round(a, 2) for a in obs["recall"]]
+        if obs.get("robust") and task == "C" and kind != "hold":
+            body.pop("rule")
+            body["reply"] = "选一个候选英文名。只写名字，不要分析或解释。"
         return [dict(role="user", content=dump(body))]
     if obs.get("compact"):
         return compact_policy(obs, methods)
@@ -308,7 +311,8 @@ def choose(rnd, obs, calls):
 
     msg = transfer_messages(obs) if "signal" in obs else messages(obs)
     start = time.monotonic()
-    reply = rnd.model(msg, max_tokens=min(40, rnd.max_output_tokens), temperature=0, enable_thinking=False)
+    budget = 10 if obs.get("robust") and obs["task"] == "C" else 40
+    reply = rnd.model(msg, max_tokens=min(budget, rnd.max_output_tokens), temperature=0, enable_thinking=False)
     raw = reply.text
     mapping = {k: k for k in obs["choices"]}
     if "signal" in obs:
@@ -318,6 +322,10 @@ def choose(rnd, obs, calls):
     choice = mapping[label] if not why else next(iter(obs["choices"]))
     if why and obs.get("voluntary") and "A8" in obs["choices"]:
         choice = "A8"
+    if why and obs.get("robust") and obs.get("task") == "C" and "A7" in obs["choices"]:
+        # An invalid message is never credited as a model decision. Fit only
+        # the predeclared default and submit it to the same acceptance checks.
+        choice = "A7"
     if why and "c_policy" in obs:
         choice = obs["c_policy"]["default"]
     usage = reply.response.get("usage") or {}

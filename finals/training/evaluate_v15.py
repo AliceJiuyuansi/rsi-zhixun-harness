@@ -20,6 +20,8 @@ def service(args):
     # Reuse the service process only. The v14 evaluation panel is never opened.
     command = [args.python, "-Bu", str(ROOT/"training/evaluate_v14.py"), str(args.data),
                "-", args.tokenizer, args.python, "-", "--execute", "--serve"]
+    if str(getattr(args, "version", "")).lstrip("v") == "21":
+        command.append("--short-c")
     if args.weights:
         command.extend(["--weights", args.weights])
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
@@ -95,7 +97,7 @@ def run(args):
 if __name__ == "__main__":
     os.umask(0o077)
     cli = argparse.ArgumentParser()
-    cli.add_argument("--version", choices=["v15", "v16", "v17", "v18", "v19", "v20"], default="v15")
+    cli.add_argument("--version", choices=["v15", "v16", "v17", "v18", "v19", "v20", "v21"], default="v15")
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--sparse", action="store_true")

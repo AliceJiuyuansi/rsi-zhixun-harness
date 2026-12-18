@@ -22,20 +22,21 @@ def estimate(train, groups, health):
     if len(fits) < 2:
         return None
     length, peak, rate = np.median(fits, axis=0)
-    return dict(length=float(length), peak=float(peak), rate=float(rate), n=len(fits))
+    short, long = np.quantile(np.asarray(fits)[:, 0], [.1, .9])
+    return dict(length=float(length), peak=float(peak), rate=float(rate), n=len(fits),
+                bounds=[float(short), float(long)])
 
 
 def select(spec, anchor, health, p, consensus, window, signature, risk):
-    # Partial pooling: three or four engines provide weak evidence for the
-    # endpoints. Work in cycles, with separate slopes on either side of the knee.
+    # Use equal-weight trajectory endpoints even in a short fleet.
     fit = spec["life"]
-    life = .15*fit["length"]+.85*78.
+    lo, hi = fit.get("bounds", (fit["length"], fit["length"]))
     peak, rate = fit["peak"], fit["rate"]
     def curve(length, start, speed):
         age = np.maximum(0., (start-health)/(rate*speed))
         return length-30.*(age/30.)**.8
-    fast = curve(life-19., peak+.02, 1.05)
-    slow = curve(life+7., peak-.015, .95)
+    fast = curve(lo-4., peak+.02, 1.05)
+    slow = curve(hi-4., peak-.015, .95)
     margin = p-consensus+.75*(p-window)+.1*risk+30.*(health-.7)+4.
     weight = np.clip(.5+margin/10., 0., 1.)
     if spec["mode"] == "hard":

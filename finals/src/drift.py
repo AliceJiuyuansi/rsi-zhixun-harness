@@ -18,6 +18,8 @@ ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
 
 def updates(task, head, count):
     choices = ADAPT[task]
+    if task == "C" and head.get("trajectories"):
+        return {"A7": choices["A7"], "A0": choices["A0"]} if count >= 4 else {"A0": choices["A0"]}
     if task == "C" and head.get("revision") == 14 and head.get("consensus") and count >= 4:
         if head.get("plateau"):
             choices = dict(choices, A7=dict(method="envelope", strength=.95))
@@ -142,6 +144,8 @@ def _fit(parent, train, spec, half=None):
         head["support"] = adaptation.fit_support(x[:, 46:81], head["inverse_c"])
         import fleet
         head["fleet"] = fleet.fit(head, train, z)
+        if (head.get("fleet") or {}).get("curves"):
+            head["trajectories"] = len(head["fleet"]["curves"]["maps"])
         bias = adaptation.fit_transfer(z, x[:, 46:81], y, head)
         if bias is not None:
             head["transfer_bias"] = bias
@@ -203,6 +207,10 @@ def project(model, x):
                         if head.get("fleet"):
                             from routing import route
                             first = route(head, x, z, out, signature, cold, window)
+                            if head.get("trajectories"):
+                                from trajectory import project_curves
+                                curves = project_curves(head, x[:, 46:81], window)
+                                return np.column_stack((out, signature, window, first, curves))
                             return np.column_stack((out, signature, window, first))
                         if head.get("guard"):
                             from cold_start import protect
@@ -274,6 +282,7 @@ def splits(model, data, state):
         file = state / (name+"-projection.npz")
         head = meta.get("signal_v5", {})
         width = 4 if head.get("guard") or head.get("fleet") else 3 if head.get("consensus") else 2
+        width += head.get("trajectories", 0)
         old, prior, digest = _lookup(file, anchor, width)
         projection = dict(lookup=old, model=model if anchor else None)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
@@ -376,6 +385,9 @@ def menu(meta, train_hash, metrics, history, number, fresh_n):
     head = meta.get("signal_v5", {})
     cold = not head
     plans = PLANS[task] if cold else updates(task, head, fresh_n)
+    if cold and task == "C":
+        # Both offered policies have a thermal fallback if gas inputs are missing.
+        plans = {name: plans[name] for name in ("A7", "A5")}
     tried = {r["choice"] for r in history if r["train"] == train_hash
              and r.get("steps") and not r["accepted"]}
     if cold or (head["train"] != train_hash and fresh_n):
@@ -402,6 +414,9 @@ def retry_delta(parent, trial):
 
 def select_update(task, parent, child, train, before, val):
     """One fit, discrete readout selection. Never use validation to fit a shift."""
+    if task == "C" and child.meta["signal_v5"].get("alignment", {}).get("aligned"):
+        from trajectory import review_update
+        return review_update(parent, child, train, before, val)
     last = (child.meta["signal_v5"].get("bank") or [{}])[-1]
     window = task == "C" and last.get("mode") == "window"
     for gain in ((1., .6, .3, .12) if window else (1.,)):

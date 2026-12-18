@@ -41,7 +41,9 @@ def fit(head, train, thermal):
     from routing import fit_response
     from kinetics import estimate
     life = estimate(train, groups, -.95*z[:, 2]-.05*thermal[:, 0])
-    return dict(life=life, response=fit_response(head, train), mode=head["spec"]["fleet"], lines=lines, contrast=guard,
+    from trajectory import fit_curves
+    curves = fit_curves(train, groups, z)
+    return dict(curves=curves, life=life, response=fit_response(head, train), mode=head["spec"]["fleet"], lines=lines, contrast=guard,
                 lower=float(q10), scale=max(.001, float(q50-q10)))
 
 

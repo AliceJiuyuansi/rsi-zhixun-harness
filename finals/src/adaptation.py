@@ -55,6 +55,15 @@ def summary(head, train):
 
 
 def calibrate(task, head, train, spec):
+    if task == "C" and head.get("trajectories"):
+        from trajectory import choose_alignment, update
+        if "alignment" not in head:
+            head["alignment"] = choose_alignment(head, train)
+        if head["alignment"]["aligned"]:
+            return update(head, train, spec)
+        # Rolling calibration needs just the four immutable base columns.
+        from evidence import TrainingSplit
+        train = TrainingSplit(train, x=train["x"][:, :4])
     # Drop both readouts before any fitting, including a switch to blend/pace.
     head.pop("bridge", None)
     head.pop("glide", None)
@@ -157,7 +166,7 @@ def calibrate(task, head, train, spec):
 
 def cold_consensus(head, p, signature, thermal, initial):
     """Disagreement between thermal and gas estimates gates a bounded MLP correction."""
-    lift = predict("C", head, np.column_stack((p, signature))) - p
+    lift = predict("C", dict(head, trajectories=0), np.column_stack((p, signature))) - p
     weight = np.clip((thermal-p)/2, 0, 1)*np.clip((p-42)/16, 0, 1)
     weight *= np.clip((.006-signature)/.01, 0, 1)
     if head.get("transfer_bias"):
@@ -168,6 +177,11 @@ def cold_consensus(head, p, signature, thermal, initial):
 
 
 def predict(task, head, projection):
+    if task == "C" and head.get("trajectories"):
+        if head.get("alignment", {}).get("aligned", True):
+            from trajectory import read
+            return read(head, projection)
+        projection = projection[:, :4]
     if task == "C" and projection.shape[1] == 4:
         # Only the unadapted readout uses the robust cold estimate. Recursive
         # evaluations in the fitted bank retain the original window baseline.

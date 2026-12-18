@@ -25,8 +25,9 @@ def serve():
     def infer(messages):
         text = template.render(messages=messages, add_generation_prompt=True, enable_thinking=False)
         ids = tokenizer.encode(text, add_special_tokens=False).ids
+        short = args.short_c and json.loads(messages[-1]["content"])["task"] == "C"
         result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=trio.SamplingParams(
-            max_tokens=40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
+            max_tokens=10 if short else 40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
         seq, = result.sequences
         raw = seq.text if seq.text is not None else tokenizer.decode(seq.tokens)
         return dict(messages=messages, model=uri or sampler.MODEL, sampling_run=client.sampling_run_cuid,
@@ -112,6 +113,7 @@ if __name__ == "__main__":
     cli.add_argument("--prior", type=Path, help="offline recovery from a terminated run")
     cli.add_argument("--previous", action="store_true", help="use ver13 for sparse C comparison")
     cli.add_argument("--sparse", action="store_true", help="25 observations from held-out C only")
+    cli.add_argument("--short-c", action="store_true", help=argparse.SUPPRESS)
     cli.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     cli.add_argument("--execute", action="store_true", required=True, help="use the paid service")
     args = cli.parse_args()

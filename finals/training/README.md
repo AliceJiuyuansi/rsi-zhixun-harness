@@ -1,5 +1,58 @@
 # 训练和实验记录
 
+## lora_ver21
+
+[实验报告](../records/lora_ver21.md)与[原权重训练记录](../records/lv20-abc-life-r16-e3-s1220.md)。本版不产生新权重。以下命令在仓库根目录执行。DATA、CHECKPOINTS 分别为 v4 数据与 CPU 起点目录，LOG 为一个新的私有目录。不要把源码目录加到 PYTHONPATH，避免加载其他版本的模块。离线验收与真实采样分开运行。
+
+```bash
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG/eval"
+python finals/package.py all
+(cd finals/dist && sha256sum --check ../SHA256SUMS)
+python finals/test_v21.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+python finals/training/fault_v21.py "$DATA" "$LOG/fault"
+for v in 20 21; do
+  run_cohort() {
+    python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched "$@"
+  }
+  run_cohort --stress 20 > "$LOG/eval/$v-primary.jsonl"
+  run_cohort --stress 20 --action A5 > "$LOG/eval/$v-cautious.jsonl"
+  run_cohort --stress 20 --alternate --seed-base 32027 > "$LOG/eval/$v-confirm.jsonl"
+  run_cohort --stress 8 --irregular --seed-base 72413 > "$LOG/eval/$v-irregular.jsonl"
+  run_cohort --stress 10 --alternate --seed-base 108037 --final-audit > "$LOG/eval/$v-retention.jsonl"
+done
+for a in A5 A7; do
+  tool=finals/training/robust_v21.py
+  for v in 20 21; do
+    python "$tool" "$DATA" "lora_ver$v" --action "$a" > "$LOG/base-$v-$a.jsonl"
+    python "$tool" "$DATA" "lora_ver$v" --action "$a" --blocks --seed 743293 > "$LOG/block-$v-$a.jsonl"
+  done
+  python "$tool" --compare "$LOG/base-20-$a.jsonl" "$LOG/base-21-$a.jsonl" > "$LOG/robust-$a.json"
+  python "$tool" --blocks --compare "$LOG/block-20-$a.jsonl" "$LOG/block-21-$a.jsonl" > "$LOG/blocks-$a.json"
+done
+```
+
+下列命令会调用付费服务。V20 为保留原训练面板及回执的私有实验目录，PT 为已认证的 PyTRiO 环境的 Python，TOK 为匹配的 Qwen 分词器目录。原权重路径不能放到源码包或公开日志。report_v21.py 同时核对 ver20 的原始回执，缺少时可单独运行离线实验。
+
+```bash
+W="$V20/lv20-abc-life-r16-e3-s1220/weights.json"
+args=(--weights "$W" --tokenizer "$TOK" --python "$PT" --execute)
+python finals/training/evaluate_v15.py "$DATA" "$LOG/fleet" --version v21 --policy live "${args[@]}"
+python finals/training/evaluate_v15.py "$DATA" "$LOG/fleet-sparse" --version v21 --policy live --sparse "${args[@]}"
+python finals/training/audit_v15.py --v21 "$W" "$LOG/fleet" "$LOG/fleet-sparse" "$LOG/fleet-trace.csv" > "$LOG/fleet-sdk.json"
+python finals/training/probe_v17.py "$DATA" "$CHECKPOINTS" "$LOG/initial" --version 21 "${args[@]}"
+python finals/training/bench_a_v17.py "$DATA" "$LOG/a-21" 21 "${args[@]}"
+python finals/training/report_v21.py "$LOG" "$V20" "$W"
+python "$PT" -B finals/training/context_v21.py "$V20/risk" "$TOK" "$W" "$LOG/context.jsonl" --execute > "$LOG/context-summary.json"
+for v in v20 v21; do
+  python finals/training/brief_sdk_v21.py "$DATA" "$LOG/brief-$v" "$W" "$TOK" "$PT" "$v" --execute
+  python finals/training/brief_sdk_v21.py "$DATA" "$LOG/neutral-$v" "$W" "$TOK" "$PT" "$v" --execute --neutral
+done
+```
+
 ## lora_ver20
 
 以仓库根目录为工作目录。使用下文的 v4 公开数据和官方 CPU 起点。LOG 指向一个新的私有目录。将同一抽样计划的 ver16、17、18、19 输出依次放在 LOG/eval 下。V19、V18、V17、V16 指向已保存历史权重及真实回执的实验目录。缺历史记录时只运行独立实验，不用模拟输出替代。
