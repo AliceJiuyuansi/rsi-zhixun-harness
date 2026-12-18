@@ -125,8 +125,9 @@ class Session:
                 obs["train_error"] = [stats["residual"], stats["over"]]
                 if self.meta["profile"] == "C":
                     obs["cohort"] = adaptation.describe(stats)
+                    obs["parent_error"] = list(adaptation.current_error(self.meta["signal_v5"], train))
             if added and any(opts.values()):
-                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort") if k in obs}
+                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error") if k in obs}
         if self.metric == "macro_f1" and self.before == 1.0:
             opts = {"A8": None}
         if list(opts) == ["A8"]:
@@ -196,11 +197,22 @@ class Session:
                         result["update_kind"] = "cohort_forecast"
                         if "downstream" in child.meta["signal_v5"]["bank"][-1]:
                             result["update_kind"] = "directional_forecast"
+                    if self.meta["profile"] == "C":
+                        local = child.meta["signal_v5"]["bank"][-1]
+                        if "signed" in local:
+                            result.update(update_kind="signed_forecast",
+                                          correction={k: local[k] for k in
+                                                      ("current_error", "current_over", "signed",
+                                                       "fade", "target", "mix_residual")})
                 if thermal and "inverse_c" in child.meta["signal_v5"]:
                     # One condition solve plus one precision solve per RUL support value.
                     result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
                     result["steps"] += result["inverse_steps"] + 1  # support SVD
                     result["update_kind"] = "thermal_gas_consensus"
+                    transfer = child.meta["signal_v5"].get("transfer_bias")
+                    if transfer:
+                        result.update(update_kind="thermal_gas_transfer", folds=transfer["folds"])
+                        result["steps"] += transfer["folds"]+1
                 d.encode(result)
             self.results[key] = result
             self.report["gain_vs_parent"] = result["gain"]

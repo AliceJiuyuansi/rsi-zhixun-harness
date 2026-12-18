@@ -176,12 +176,15 @@ def transfer_messages(obs):
     elif obs["signal"] == "update" and obs["task"] in ("B", "C"):
         # The whitelist carries method names and strengths. Full precision
         # evidence is retained in the training data, not retransmitted on retry.
-        guide = ("shift弱，envelope按跨度温差预测。" if obs["task"] == "C" else
+        guide = ("shift弱，envelope按寿命跨度及父模型残差校正。" if obs["task"] == "C" else
                  "shrink弱，track强。")
         system = '降RMSE。只输出{"choice":"候选名"}。' + guide
         payload = {k: obs[k] for k in ("task", "signal", "new", "recent") if k in obs}
         if "train_error" in obs:
-            payload["真减估,高估率"] = [round(x, 2) for x in obs["train_error"]]
+            key = "参考真减估,高估率" if "parent_error" in obs else "真减估,高估率"
+            payload[key] = [round(x, 2) for x in obs["train_error"]]
+        if "parent_error" in obs:
+            payload["父模型真减估,高估率"] = [round(x, 2) for x in obs["parent_error"]]
         if "cohort" in obs:
             level, span, center, spread = obs["cohort"]
             payload["估计,跨度,温差,MAD"] = [round(level, 1), round(span, 1),

@@ -86,6 +86,20 @@ def calibrate(task, head, train, spec):
             local.update(forecast=max(0., stats["median"]-stats["span"]), width=.0065)
             if envelope and head.get("consensus") and stats["residual"] < 0 and stats["over"] >= .75:
                 local["downstream"] = max(0., stats["median"] - 1.35*stats["span"])
+        if head.get("revision") and envelope:
+            count = stats["count"]
+            mass = head.get("mass", 0)+count
+            head["mass"] = mass
+            span = stats["span"]
+            if 1 <= span <= 24 and stats["level"] > 45 and spread < .025:
+                local["fade"] = 4/(4+mass) if head["gradual"] else 0.
+                if head["signed"]:
+                    local.pop("downstream", None)
+                    residual, over = current_error(head, train)
+                    signed = count/(count+2)*np.clip(residual, -1.5*span, 1.5*span)
+                    local.update(signed=float(signed), target=max(0., stats["median"]-1.45*span),
+                                 current_error=residual, current_over=over,
+                                 mix_residual=.5*min(1., (4/mass)**2)*min(1., (.04-spread)/.02))
         # Retain a bounded, decaying correction only outside the new neighbourhood.
         head["bank"] = (head.get("bank", []) + [local])[-4:]
     else:
@@ -106,6 +120,10 @@ def cold_consensus(head, p, signature, thermal, initial):
     lift = predict("C", head, np.column_stack((p, signature))) - p
     weight = np.clip((thermal-p)/2, 0, 1)*np.clip((p-42)/16, 0, 1)
     weight *= np.clip((.006-signature)/.01, 0, 1)
+    if head.get("transfer_bias"):
+        weight *= np.clip((initial-30)/15, 0, 1)
+        boost = .6*np.clip((thermal-initial-10)/10, 0, 1)
+        return (p + .45*weight*np.clip(initial-p, -32, 0) + boost*(1-weight)*lift).clip(0, head["max_rul"])
     return (p + .35*weight*np.clip(initial-p, -32, 0) + .4*(1-weight)*lift).clip(0, head["max_rul"])
 
 
@@ -149,8 +167,83 @@ def predict(task, head, projection):
         d = np.maximum(abs(gap)/.016 - 1, 0)
         k = np.clip((gap-.004)/.008, 0, 1)*np.exp(-.5*(d*d+((p-latest["level"])/18)**2))
         out += .9*k*np.clip(latest["downstream"]-out, -9, 0)
+    if task == "C" and "fade" in latest:
+        out = local_forecast(head, projection, out, latest)
     return out.clip(0, head["max_rul"])
 
 
 def describe(stats):
     return [stats[k] for k in ("level", "span", "center", "spread")]
+
+
+def fit_transfer(z, gas, y, head):
+    """Cross-fit thermal readout residuals within the initial training split.
+
+    The pooled operating-condition transforms are frozen. Increasing training
+    targets separate complete trajectories, never used during inference.
+    """
+    from c_inverse import _decode
+    sections = np.split(np.arange(len(y)), np.flatnonzero(np.diff(y) > 0)+1)
+    if not 3 <= len(sections) <= 12 or min(map(len, sections)) < 16:
+        return None
+    errors = np.zeros_like(y, dtype=float)
+    for held in sections:
+        train = np.setdiff1d(np.arange(len(y)), held)
+        x = (z-z[train].mean(0))/z[train].std(0).clip(1e-9)
+        u = x[train]
+        delta = x.clip(u.min(0), u.max(0))[:, None, :] - u
+        kernel = np.exp(-head["spec"]["gamma"]*delta**2) @ [.75, .25]
+        mean = y[train].mean()
+        coef = np.linalg.solve(kernel[train]+.1*np.eye(len(train)), y[train]-mean)
+        errors[held] = y[held] - (kernel[held] @ coef + mean)
+    # Penalize strongly. Only the gas deviations orthogonal to common wear
+    # are used to estimate systematic transfer error.
+    support = head["support"]
+    beta = _decode(head["inverse_c"]["data"])[0]
+    x = (gas[:, 26:]-gas[:, :26] @ beta-support["mean"])/support["scale"]
+    transform = np.asarray(support["transform"])
+    features = x @ transform
+    coef = np.linalg.solve(features.T @ features+5*len(y)*np.eye(features.shape[1]),
+                           features.T @ (errors-errors.mean()))
+    return dict(folds=len(sections), knee=float(np.quantile(y, .75)),
+                weights=(transform @ coef).tolist())
+
+
+def transfer_bias(head, gas, p):
+    from c_inverse import _decode
+    support = head["support"]
+    beta = _decode(head["inverse_c"]["data"])[0]
+    x = (gas[:, 26:]-gas[:, :26] @ beta-support["mean"])/support["scale"]
+    delta = np.clip(x @ head["transfer_bias"]["weights"], -12., 12.)
+    # At the healthy plateau transfer residuals can have opposite signs
+    # across machines. Fade the correction before the training upper quartile.
+    taper = np.clip((head["transfer_bias"]["knee"]-p)/18, 0, 1)
+    return np.where(gas.any(axis=1), delta*np.clip((p-40)/16, 0, 1)*taper, 0.)
+
+
+def current_error(head, train):
+    """The parent already includes every previously accepted correction."""
+    from evidence import TrainingSplit
+    if not isinstance(train, TrainingSplit) or not train["projected"] or not train["new"].any():
+        raise ValueError("current error requires new training samples")
+    m = train["new"]
+    error = train["y"][m] - predict("C", head, train["x"][m])
+    return float(np.median(error)), float(np.mean(error < 0))
+
+
+def local_forecast(head, projection, out, latest):
+    p, signature, cold = projection.T
+    decay = latest["fade"]
+    amplitude = np.clip((p-38)/12, 0, 1)*np.clip((latest["level"]-45)/10, 0, 1)
+    if "signed" not in latest:
+        return out + amplitude*decay*(cold-p)
+    # Thermal similarity determines locality only. The forecast may move
+    # in either direction, at either side of the observed signature.
+    center = latest["center"]
+    near = np.clip(2-np.abs(signature-center)/.018, 0, 1)
+    near *= np.clip(1+np.minimum(0., np.sign(center)*signature)/.012, 0, 1)
+    near *= np.clip(2-np.abs(p-latest["level"])/22, 0, 1)
+    base = p+decay*(cold-p)
+    forecast = latest["target"]+.25*(base-latest["level"]+latest["signed"])
+    moved = out+latest["mix_residual"]*np.clip(forecast-out, -16., 10.)
+    return out+amplitude*near*(moved-out)

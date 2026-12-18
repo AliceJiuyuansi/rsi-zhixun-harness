@@ -1,5 +1,30 @@
 # 训练和实验记录
 
+## lora_ver13
+
+从仓库根目录运行。环境见[构建说明](../README.md)。DATA 为 v4 解压根目录，LOG 为新建的队内实验目录。不要将 LOG、数据或权重加入 Git。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$LOG"
+python finals/package.py all
+python finals/test_v13.py
+python finals/training/replay_engines.py "$DATA" lora_ver12 --matched --stress 20 > "$LOG/previous.jsonl"
+for mode in thermal thermal_fade signed signed_fade transfer release; do
+  python finals/training/replay_engines.py "$DATA" lora_ver13 --matched --stress 20 --strategy "$mode" > "$LOG/$mode.jsonl"
+done
+python finals/training/compare_v13.py "$LOG" > "$LOG/summary.jsonl"
+for v in 12 13; do
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched --alternate --stress 20 > "$LOG/extra-$v.jsonl"
+  python finals/training/replay_transfer.py "$DATA" "v$v" "$LOG/sdk$v" --tail 780
+done
+```
+
+各组从对应 ZIP 加载。previous 和 release 保持各自发布状态。thermal、signed 分别表示旧方向校正和实际残差加寿命跨度预测，后缀 fade 表示渐退。这四组在离线拟合后关闭新版首段校正，thermal 必须与 ver12 配对复现。transfer 单独打开新版首段。消融开关不在参赛入口暴露。每个方案在线推进时只采用 A7 或按验收保留父模型。同父件的其他分支只用于离线比较下一段，未通过的分支按保留父件计。
+
+默认 4 台 × 5 起点 × 21 个稀疏日程，另列 schedule 0 作为全长对照。alternate 使用 5% 至 45% 的中间起点，扰动种子从 9017 起。追加检查只统计 schedule 2 至 21，共 400 组。命令均不访问模型服务。真实适配器的 SDK 复核单独记录于[发布报告](../records/lora_ver13.md)。
+
 ## lora_ver12
 
 在仓库根目录设置 DATA 和 LOG，分别指向 v4 数据根目录和新建的私有实验目录。每个进程解压一个指定散列的 ZIP。以下脚本使用固定主动作，真实推理对照单独记录。

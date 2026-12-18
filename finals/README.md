@@ -1,6 +1,8 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver12](records/lora_ver12.md) 针对 C 的起点变化和连续高估，保留 B 批次预测。五种起点合并改善，完整起点回退。见[测试及复现说明](training/README.md)。
+当前发布 [lora_ver13](records/lora_ver13.md) 针对 C 的头两段。首段估计设备间偏差，后续用新增训练样本计算实际父模型的残差。参见[分组实验复现](training/README.md)和[所用 lv4 训练记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。
+
+[lora_ver12](records/lora_ver12.md) 针对 C 的起点变化和连续高估，保留 B 批次预测。五种起点合并改善，完整起点回退。见[测试及复现说明](training/README.md)。
 
 [lora_ver11](records/lora_ver11.md) 改进 B 的批次寿命预测，限制 C 在一致高估时弱校正不足的影响。推荐 [lv4 权重及对应训练记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。本轮无新增权重。
 
@@ -12,7 +14,7 @@
 
 早期单因素实验以 `lora_ver8` 为基准，分别构建 `lab60_risk`、`lab60_gas`、`lab60_f50`。各包的源文件以 [packages.json](packages.json) 同名条目为准。运行 `python finals/package.py all` 后在 `finals/dist` 执行 `sha256sum --check ../SHA256SUMS`。三项实验共用 [lv4 微调记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。具体改动和验证限制见[单因素实验记录](records/lab60_field.md)。
 
-当前开发版本为 [lora_ver12](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver13](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
 [lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
 
@@ -28,6 +30,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver13` | C 逐机交叉拟合、实际父模型残差与冷启动渐退 |
 | `lora_ver12` | C 多估计分歧校正、定向增量和重试训练摘要 |
 | `lora_ver11` | B 局部寿命预测、C 高估与混合偏差保护 |
 | `lora_ver10` | C 健康阶段先验、训练批次寿命跨度与有条件的前瞻校正 |
@@ -72,7 +75,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver12
+python finals/package.py lora_ver13
+python finals/test_v13.py
 python finals/test_v12.py
 python finals/test_v11.py
 python finals/test_v10.py

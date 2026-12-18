@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action, stress=0, skip=0.):
+def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -41,56 +41,103 @@ def replay(root, tmp, action, stress=0, skip=0.):
         parent.fit(x, target, config["epochs"])
         train, val = drift.splits(parent, data, tmp)
         model = signals.fit(parent, train, signals.PLANS["C"][action])
+        if strategy != "release":
+            head = model.meta["signal_v5"]
+            if not head.get("revision") or action != "A7":
+                raise ValueError("ablation requires ver13 fusion")
+            if "transfer" not in strategy:
+                head.pop("transfer_bias", None)
+            head.update(signed="signed" in strategy, gradual="fade" in strategy)
         initial = signals.measure(model, val)
         before = signals.measure(parent, val)
         if initial["rmse"] >= before["rmse"] or not signals.guard(before, initial):
             raise ValueError("first candidate failed acceptance")
         v = drift.project(model, val["x"])
-        held = held[round(len(held)*skip):]
-        schedules = [(held, 0), (held[np.linspace(0, len(held)-1, 25).round().astype(int)], 0)]
-        # Perturb the sampling phase and validation position without changing the fitted parent.
-        for rep in range(stress):
-            rng = np.random.default_rng(137+100*index+rep)
-            sampled = np.array([rng.choice(group) for group in np.array_split(held, 25)])
-            schedules.append((sampled, rep % 5))
-        for schedule, (rows, offset) in enumerate(schedules):
-            active = model
-            xv, yv = v, val["y"]
-            scores, adopted = [], []
-            for stage, block in enumerate(np.array_split(rows, 5)):
-                prediction = active.predict(original["x"][block])
-                scores.append(float(np.sqrt(np.mean((prediction-y[block])**2))))
-                if stage == 4:
-                    break
-                # Release after scoring, keeping each fifth observation for assessment.
-                mask = np.arange(len(block)) % 5 == offset
-                fresh, added = block[mask], block[~mask]
-                def features(ids):
-                    return drift.project(model, original["x"][ids])
-                new = np.r_[np.zeros(len(yv), bool), np.ones(len(fresh), bool)]
-                xv, yv = np.vstack((xv, features(fresh))), np.r_[yv, y[fresh]]
-                check = dict(projected=True, x=xv, y=yv, new=new)
-                digest = hashlib.sha256(b"".join(raw[i] for i in added)).hexdigest()
-                update = TrainingSplit(projected=True, x=features(added), y=y[added],
-                                       new=np.ones(len(added), bool), sha256=digest)
-                trial = signals.fit(active, update, drift.ADAPT["C"][action])
-                a, b = signals.measure(active, check), signals.measure(trial, check)
-                if (drift.accept("C", a, b) if hasattr(drift, "accept")
-                        else drift.gate(a, b) and signals.guard(a, b)):
-                    active = trial
-                    adopted.append(stage+1)
-            yield dict(fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted)
+        whole = held
+        starts = (.05, .15, .25, .35, .45) if alternate else (0., .1, .2, .3, .4)
+        for skip in (starts if matched else (skip,)):
+            held = whole[round(len(whole)*skip):]
+            schedules = [(held, 0), (held[np.linspace(0, len(held)-1, 25).round().astype(int)], 0)]
+            # Perturb the sampling phase and validation position without changing the fitted parent.
+            for rep in range(stress):
+                rng = np.random.default_rng((9017 if alternate else 137)+100*index+rep)
+                sampled = np.array([rng.choice(group) for group in np.array_split(held, 25)])
+                schedules.append((sampled, rep % 5))
+            for schedule, (rows, offset) in enumerate(schedules):
+                active = model
+                xv, yv = v, val["y"]
+                scores, adopted, bias, rates, alternatives = [], [], [], [], []
+                for stage, block in enumerate(np.array_split(rows, 5)):
+                    query = original["x"][block]
+                    prediction = active.predict(query)
+                    bias.append(float(np.mean(prediction-y[block])))
+                    if matched:
+                        frozen = drift.project(model, query)
+                        head = active.meta["signal_v5"]
+                        if stage == 0:
+                            reference = frozen[:, 0]
+                        else:
+                            from copy import deepcopy
+                            probe = deepcopy(head)
+                            if "bank" in probe:
+                                probe["bank"][-1].pop("downstream", None)
+                                probe["bank"][-1].pop("fade", None)
+                            reference = drift.corrected(dict(profile="C", signal_v5=probe), frozen)
+                        rates.append(float(np.mean(abs(prediction-reference) > 1.e-7)))
+                    scores.append(float(np.sqrt(np.mean((prediction-y[block])**2))))
+                    if stage == 4:
+                        break
+                    # Release after scoring, keeping each fifth observation for assessment.
+                    mask = np.arange(len(block)) % 5 == offset
+                    fresh, added = block[mask], block[~mask]
+                    def features(ids):
+                        return drift.project(model, original["x"][ids])
+                    new = np.r_[np.zeros(len(yv), bool), np.ones(len(fresh), bool)]
+                    xv, yv = np.vstack((xv, features(fresh))), np.r_[yv, y[fresh]]
+                    check = dict(projected=True, x=xv, y=yv, new=new)
+                    digest = hashlib.sha256(b"".join(raw[i] for i in added)).hexdigest()
+                    update = TrainingSplit(projected=True, x=features(added), y=y[added],
+                                           new=np.ones(len(added), bool), sha256=digest)
+                    trial = signals.fit(active, update, drift.ADAPT["C"][action])
+                    if matched:
+                        # Counterfactuals never affect which branch is advanced.
+                        future = np.array_split(rows, 5)[stage+1]
+                        def loss(candidate):
+                            error = candidate.predict(original["x"][future])-y[future]
+                            return float(np.mean(error**2))
+                        menu = {"hold": loss(active)}
+                        for key, spec in drift.ADAPT["C"].items():
+                            alt = trial if key == action else signals.fit(active, update, spec)
+                            accepted = drift.accept("C", signals.measure(active, check), signals.measure(alt, check))
+                            menu[key] = loss(alt) if accepted else menu["hold"]
+                        alternatives.append(menu)
+                    a, b = signals.measure(active, check), signals.measure(trial, check)
+                    if (drift.accept("C", a, b) if hasattr(drift, "accept")
+                            else drift.gate(a, b) and signals.guard(a, b)):
+                        active = trial
+                        adopted.append(stage+1)
+                yield dict(fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted,
+                           skip=skip, bias=bias, rates=rates, alternatives=alternatives, strategy=strategy)
+
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
                         help="omit a fraction of the held trajectory before sampling")
+    parser.add_argument("--matched", action="store_true", help="five offsets with same-parent alternatives")
+    parser.add_argument("--strategy", default="release",
+                        choices=["release", "thermal", "thermal_fade", "signed", "signed_fade", "transfer"])
+    parser.add_argument("--alternate", action="store_true", help="intermediate offsets and new seeds")
     args = parser.parse_args()
+    if args.alternate and not args.matched:
+        parser.error("alternate requires matched mode")
+    if args.matched and args.version not in ("lora_ver12", "lora_ver13"):
+        parser.error("matched mode requires ver12 or ver13")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
@@ -99,5 +146,5 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action, args.stress, args.skip):
-            print(json.dumps(dict(result, sha256=digest, skip=args.skip), allow_nan=False))
+        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate):
+            print(json.dumps(dict(result, sha256=digest), allow_nan=False))

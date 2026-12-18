@@ -121,9 +121,12 @@ def _fit(parent, train, spec, half=None):
     if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
         import c_inverse
         head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
-        head["consensus"] = True
+        head.update(consensus=True, revision=13, gradual=True, signed=True)
         head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
+        bias = adaptation.fit_transfer(z, x[:, 46:], y, head)
+        if bias is not None:
+            head["transfer_bias"] = bias
     if half is not None:
         head["forward_half"] = half
     head["weights"] = weights.tolist()
@@ -173,6 +176,9 @@ def project(model, x):
                     # Projections are cached across updates. The cold column
                     # must remain identical even after the bank is populated.
                     cold = adaptation.cold_consensus(dict(head, bank=[]), out, signature, thermal, prior)
+                    if "transfer_bias" in head:
+                        cold += adaptation.transfer_bias(head, x[:, 46:], out)
+                        cold = cold.clip(0, head["max_rul"])
                     return np.column_stack((out, signature, cold))
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
