@@ -1,10 +1,10 @@
 ﻿# 智训引擎 · 工业制造场景下的模型训练与超参数优化
 
-## 现场赛 · 2026-12-18
+## 现场赛 · 2026-12-19
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver18**。C 按训练设备拟合寿命曲线，新增样本到达后短期校正。B 减少单条振动预测的 CPU 运算。参见[版本实验](finals/records/lora_ver18.md)、[微调记录](finals/records/lv18-abc-cohort-r16-e2-s1218.md)和[上一版](finals/records/lora_ver17.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver19**。C 按飞行时序识别退化倾向，再选择局部专家。参见[版本实验](finals/records/lora_ver19.md)、[微调记录](finals/records/lv19-abc-gate-r16-e3-s1219.md)和[上一版](finals/records/lora_ver18.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

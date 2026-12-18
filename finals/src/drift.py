@@ -21,6 +21,8 @@ def updates(task, head, count):
     if task == "C" and head.get("revision") == 14 and head.get("consensus") and count >= 4:
         if head.get("plateau"):
             choices = dict(choices, A7=dict(method="envelope", strength=.95))
+            if (head.get("fleet") or {}).get("response"):
+                choices["A6"] = dict(method="glide", strength=.95)
             if head.get("fleet") and not head.get("bank"):
                 choices["A4"] = dict(method="window", strength=.95)
         return {**choices,
@@ -132,15 +134,15 @@ def _fit(parent, train, spec, half=None):
         head.update(threshold=threshold.tolist(), tail=float(y[tail].mean() if tail.any() else y.mean()))
         weights = np.linalg.solve(z.T@z+spec["penalty"]*z.size*np.eye(z.shape[1]), z.T@(y-y.mean()))
     # A zero gas block in any training flight leaves the thermal A7 head intact.
-    if task == "C" and spec.get("fleet") and x[:, 46:].any(axis=1).all():
+    if task == "C" and spec.get("fleet") and x[:, 46:81].any(axis=1).all():
         import c_inverse
-        head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
+        head["inverse_c"] = c_inverse.fit(x[:, 46:81], train["condition"], y)
         head.update(plateau=True, consensus=True, revision=14, gradual=True, signed=True)
         head["healthy_q98"] = float(np.quantile(y, .98))
-        head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
+        head["support"] = adaptation.fit_support(x[:, 46:81], head["inverse_c"])
         import fleet
         head["fleet"] = fleet.fit(head, train, z)
-        bias = adaptation.fit_transfer(z, x[:, 46:], y, head)
+        bias = adaptation.fit_transfer(z, x[:, 46:81], y, head)
         if bias is not None:
             head["transfer_bias"] = bias
     if half is not None:
@@ -184,27 +186,27 @@ def project(model, x):
                              np.maximum(0, initial*scale+bias), head["spec"]["mlp"])
         if "inverse_c" in head:
             thermal = out.clip(0, head["max_rul"])
-            out = c_inverse.predict(head["inverse_c"], x[:, 46:], thermal)
+            out = c_inverse.predict(head["inverse_c"], x[:, 46:81], thermal)
             if "support" in head:
                 prior = np.maximum(0, initial*scale+bias)
-                out = adaptation.transport(head, x[:, 46:], out, prior)
+                out = adaptation.transport(head, x[:, 46:81], out, prior)
                 if head.get("consensus"):
                     # Projections are cached across updates. The cold column
                     # must remain identical even after the bank is populated.
                     cold = adaptation.cold_consensus(dict(head, bank=[]), out, signature, thermal, prior)
                     if "transfer_bias" in head:
-                        cold += adaptation.transfer_bias(head, x[:, 46:], out)
+                        cold += adaptation.transfer_bias(head, x[:, 46:81], out)
                         cold = cold.clip(0, head["max_rul"])
                     if head.get("plateau"):
                         from wear import plateau
-                        window = plateau(head, x[:, 46:], z, out, signature, cold)
+                        window = plateau(head, x[:, 46:81], z, out, signature, cold)
                         if head.get("fleet"):
-                            import fleet
-                            first = fleet.predict(head, x[:, 46:], z, out, signature, cold, window)
+                            from routing import route
+                            first = route(head, x, z, out, signature, cold, window)
                             return np.column_stack((out, signature, window, first))
                         if head.get("guard"):
                             from cold_start import protect
-                            guarded = protect(head, x[:, 46:], z, out, signature, cold, window)
+                            guarded = protect(head, x[:, 46:81], z, out, signature, cold, window)
                             return np.column_stack((out, signature, window, guarded))
                         cold = window
                     return np.column_stack((out, signature, cold))

@@ -1,6 +1,6 @@
 """Train-only fleet curves, cold uncertainty and a temporary cohort forecast for C."""
 import numpy as np
-from cold_start import _gas, fit_guard, protect
+from cold_start import _gas, fit_guard
 from evidence import TrainingSplit
 
 
@@ -22,7 +22,7 @@ def fit(head, train, thermal):
     guard = fit_guard(head, train)
     if guard is None:
         return None
-    z = _gas(head, train["x"][:, 46:])
+    z = _gas(head, train["x"][:, 46:81])
     axis = -.9*z[:, 2]-.1*thermal[:, 0]
     groups = _sections(y)
     if 2 <= len(groups) <= 12:
@@ -38,73 +38,9 @@ def fit(head, train, thermal):
     signature = thermal[:, 1]-thermal[:, 0]
     ref = signature[y > 30.]
     q10, q50 = np.quantile(ref, [.1, .5])
-    return dict(mode=head["spec"]["fleet"], lines=lines, contrast=guard,
+    from routing import fit_response
+    return dict(response=fit_response(head, train), mode=head["spec"]["fleet"], lines=lines, contrast=guard,
                 lower=float(q10), scale=max(.001, float(q50-q10)))
-
-
-def predict(head, gas, thermal, ref, signature, consensus, window):
-    spec = head["fleet"]
-    if len(spec["lines"]) < 2:
-        return consensus.copy()
-    live = (ref > 32.) & gas.any(axis=1)
-    if not live.any():
-        return window.copy()
-    z = _gas(head, gas[live])
-    axis = -.9*z[:, 2]-.1*thermal[live, 0]
-    slopes, offsets = np.asarray(spec["lines"]).T
-    curves = axis[:, None]*slopes + offsets
-    low, mean = curves.min(1), curves.mean(1)
-    spread = np.ptp(curves, axis=1)
-    p, s, c, v = ref[live], signature[live], consensus[live], window[live]
-    support = head["support"]
-    distance = np.linalg.norm(z @ support["transform"], axis=1)/support["radius"]
-    fit = spec["contrast"]
-    innovations = (z - np.column_stack((np.ones(len(z)), z[:, 2])) @ fit["coef"])/fit["scale"]
-    delta = (innovations[:, [1, 7]] - innovations[:, [6, 8]]).clip(-1., 1.)
-    # Separate a saturation of the thermal model from a shifted gas path.
-    # The latter uses the fitted ensemble directly, with a lower bound on
-    # the weight of the short-life trajectory for out-of-support observations.
-    agreement = _clip((c-p+1.)/3.)
-    saturated = _clip((p-55.)/6.)
-    centre = .9*v + .1*mean + 15.*(-z[:, 2]-.60)
-    centre += spread*(.20*agreement - .30*saturated)
-    centre -= 2.*delta[:, 0]+2.*delta[:, 1]
-    # Below the fleet's lower decile the thermal channels disagree.
-    # A one-sided stress estimate charges the unseen regime for peer uncertainty.
-    excursion = _clip((spec["lower"]-s)/spec["scale"])
-    conservative = np.minimum(c, low) - spread*excursion
-    # A short-life extrapolation needs supporting evidence from both
-    # the gas prior and the temperature residual, not temperature alone.
-    gap = _clip((p-c)/3.)
-    risk = excursion*saturated*gap
-    if spec["mode"] == "consensus":
-        # Use the cross-sensor consensus when the plateau and gas model
-        # disagree. Estimate a one-sided interval across the fitted peers.
-        conflict = _clip((p-low)/np.maximum(spread, 1.))
-        tail = _clip((spec["lower"] + spec["scale"] - s)/spec["scale"])
-        risk = np.maximum(risk, saturated*gap*tail*conflict)
-        conservative = np.minimum(c, low) - np.minimum(spread, .20*head["max_rul"])
-        centre += gap*conflict*(np.minimum(low, c)-centre)
-    if spec["mode"] == "lower":
-        risk = np.maximum(risk, .8*saturated)
-    centre = np.minimum(centre, c+5.+9.*agreement)
-    centre += risk*np.minimum(conservative-centre, 0.)
-    shifted = mean + _clip((distance-1.5)/2.)*(low-mean)
-    centre += _clip((s-.002)/.016)*(shifted-centre)
-    result = window.copy()
-    result[live] += _clip((p-32.)/14.)*(centre-v)
-    if spec["mode"] in ("adaptive", "consensus"):
-        # Inside fleet support the existing gas contrast is the lower-variance
-        # estimator. Between regimes interpolate, avoiding a discrete switch.
-        base = protect(dict(head, guard=fit), gas, thermal, ref, signature, consensus, window)
-        trust = (1.-_clip((s-.002)/.016))*(1.-risk)
-        # The high endpoint is informative when the two models agree
-        # on long life even though the thermal kernel is flat.
-        base[live] += .45*spread*saturated*_clip((c-p+1.)/3.)
-        if spec["mode"] == "consensus":
-            trust *= 1.-gap*conflict
-        result[live] += trust*(base[live]-result[live])
-    return result.clip(0., head["max_rul"])
 
 
 def arrival(head, train):
@@ -128,7 +64,8 @@ def arrival(head, train):
     stride = reliability*.72*state["span"]+(1.-reliability)*.22*y.mean()
     target = y.mean()-stride
     head["bridge"] = dict(target=float(max(0., target)), slope=slope, stride=float(stride),
-                          centre=float(np.median(x[:, 2])), error=float(np.median(residual)))
+                          centre=float(np.median(x[:, 2])), error=float(np.median(residual)),
+                          consistent=float(_clip(4.*np.mean(residual < 0.)-3.)))
 
 
 def adjust(head, projection, original):
@@ -147,6 +84,10 @@ def adjust(head, projection, original):
     # When overestimation is large relative to the cohort spread,
     # a flat reference is weak evidence against further wear.
     drift = _clip(-b["error"]/max(spread, 1.))*(1.-b["slope"])
+    # A short fitted slope can saturate. Unanimous negative residuals
+    # still support a bounded downward adjustment above the cohort target.
+    pressure = b["consistent"]*_clip(-b["error"]/spread)*_clip((original-target)/spread)
+    drift = np.maximum(drift, .65*pressure)
     mix = .85*near*local["gain"]*np.maximum(advance, drift)
     return (original+mix*np.clip(estimate-original, -spread, spread)).clip(0., head["max_rul"])
 

@@ -66,12 +66,15 @@ def calibrate(task, head, train, spec):
                  offset=float(power*np.clip(stats["residual"], -limit, limit)))
     if engine:
         local["method"] = spec["method"]
-        envelope = spec["method"] in ("envelope", "window") and stats["count"] >= 4
+        envelope = spec["method"] in ("envelope", "window", "glide") and stats["count"] >= 4
         if envelope and head.get("plateau"):
             from wear import window
             head.pop("bridge", None)
             if window(head, train, stats, power):
-                if head.get("fleet") and len(head["bank"]) == 1:
+                if spec["method"] == "glide":
+                    import routing
+                    routing.calibrate(head, train)
+                elif head.get("fleet") and len(head["bank"]) == 1:
                     import fleet
                     if spec["method"] == "envelope":
                         fleet.arrival(head, train)
@@ -166,7 +169,10 @@ def predict(task, head, projection):
         if head.get("fleet"):
             import fleet
             original = predict(task, head, projection[:, :3])
-            if head.get("bridge") and len(head["bank"]) == 1:
+            if "glide" in head["bank"][-1]:
+                import routing
+                original = routing.glide(head["bank"][-1], projection, original)
+            elif head.get("bridge") and len(head["bank"]) == 1:
                 original = fleet.adjust(head, projection, original)
             return fleet.retain(head, projection, original)
         projection = projection[:, :3]

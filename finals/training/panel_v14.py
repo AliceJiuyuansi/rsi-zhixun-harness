@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def emit(obs, ident, split, before, effective, details, anchor=None):
     if args.v16:
         obs = dict(obs, compact=True, voluntary=True)
+        if args.v19:
+            obs["route"] = True
         if args.v17:
             obs["word"] = True
         obs["choices"].setdefault("A8", None)
@@ -216,10 +218,17 @@ def panel(task, tmp):
                             seq = np.array([rng.choice(a) for a in np.array_split(seq, min(len(seq), 5*size))])
                             sequence(parent, hist, seq, size, f"CH-{i}-{pos}-{size}-{frac}", split, pos%5)
                 continue
-            for offset in range(4):
-                hist = pool[offset::6]
+            for offset in range(10 if args.v19 and split == "train" else 4):
+                hist = pool[offset::(6 if offset < 4 else 11)]
                 fit = np.setdiff1d(pool, hist)
-                parent = start(fit, hist, unit[:12], f"C-{i}-{offset}", split)
+                future = unit[:12]
+                if args.v19:
+                    # Test the selected readout under different lifetimes at arrival.
+                    future = np.concatenate([part[:max(1, len(part)//5)]
+                                             for part in (unit, unit[len(unit)//4:], unit[len(unit)//3:])])
+                parent = start(fit, hist, future, f"C-{i}-{offset}", split)
+                if args.v19 and offset >= 4:
+                    continue
                 for frac in (0., .12, .24, .36):
                     sub = unit[round(frac*len(unit)):]
                     for size in (5, 8):
@@ -284,7 +293,9 @@ if __name__ == "__main__":
     parser.add_argument("--horizon", action="store_true", help="two-block C labels, reuse guard A/B")
     parser.add_argument("--v17", action="store_true", help="single method response and C cold guard")
     parser.add_argument("--v18", action="store_true")
+    parser.add_argument("--v19", action="store_true")
     args = parser.parse_args()
+    args.v18 = args.v18 or args.v19
     args.v17 = args.v17 or args.v18
     args.v16 = args.v16 or args.v17
     if args.v16 and (args.forward or args.horizon):
@@ -293,7 +304,7 @@ if __name__ == "__main__":
         args.forward = True
     dest = args.output
     dest.mkdir(parents=True, exist_ok=False, mode=0o700)
-    archive = ROOT/"dist"/("lora_ver18.zip" if args.v18 else "lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
+    archive = ROOT/"dist"/("lora_ver19.zip" if args.v19 else "lora_ver18.zip" if args.v18 else "lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("archive mismatch")

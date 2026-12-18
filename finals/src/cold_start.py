@@ -22,7 +22,7 @@ def fit_guard(head, train):
     mask = train["y"] > 30.
     if mask.sum() < 12:
         return None
-    z = _gas(head, train["x"][mask, 46:])
+    z = _gas(head, train["x"][mask, 46:81])
     basis = np.column_stack((np.ones(len(z)), z[:, 2]))
     coef = np.linalg.lstsq(basis, z, rcond=None)[0]
     error = z - basis @ coef

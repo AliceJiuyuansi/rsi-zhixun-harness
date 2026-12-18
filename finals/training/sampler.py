@@ -53,7 +53,7 @@ def prompt(row):
 def datum(row):
     text, pre = prompt(row)
     label = row["label"]
-    if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18"):
+    if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19"):
         label = s.names(row["obs"])[label]
     answer = label if row["obs"].get("word") else s.dump(dict(choice=label))
     full = text + answer + "<|im_end|>"
@@ -75,7 +75,7 @@ def train():
                tokenizer=digest(args.tokenizer/"tokenizer.json"), template=digest(args.tokenizer/"tokenizer_config.json"),
                input_tokens=sum(x[1] for x in data), supervised=sum(x[2] for x in data),
                policy=audit["policy"], archive=digest(ROOT/"dist"/(audit["policy"]+".zip")))
-    if audit["policy"] in ("lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18"):
+    if audit["policy"] in ("lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19"):
         if cfg["archive"] != audit["archive"]:
             raise ValueError("panel ZIP changed")
         cfg.update(rank=args.rank, lr=args.lr, epochs=args.epochs, batch=args.batch, seed=args.seed,
@@ -134,10 +134,17 @@ def compare():
     if not args.execute:
         return
     service = trio.ServiceClient()
-    models = [("base", None), ("sampler", read(run/"weights.json")["uri"])]
+    models = [] if args.only == "sampler" else [("base", None)]
+    if args.only != "base":
+        models.append(("sampler", read(run/"weights.json")["uri"]))
     if args.reference:
         models.append(("reference", read(args.reference)["uri"]))
     for name, path in models:
+        # Independent jobs may start the base control before SFT finishes.
+        # Serialize writes and re-check prior receipts after acquiring the lock.
+        import fcntl
+        lock = (run/(name+".lock")).open("a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
         out = run/(name+".jsonl")
         prior = {r["id"]:r["prompt"] for r in map(json.loads,out.read_text().splitlines())} if out.exists() else {}
         if any(r["id"] in prior and prior[r["id"]] != r["prompt"] for r in dev):
@@ -153,13 +160,13 @@ def compare():
             seq, = result.sequences
             raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
             allowed = {k: k for k in row["obs"]["choices"]}
-            if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18"):
+            if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19"):
                 names = s.names(row["obs"])
                 allowed = {names[k]: k for k in allowed}
             label, error = (s.parse_method if row["obs"].get("word") else s.parse)(raw, allowed)
             choice = allowed.get(label, "A0")
             if error and "signal" in row["obs"]:
-                if audit["policy"] in ("lora_ver16", "lora_ver17", "lora_ver18") and "A8" in row["obs"]["choices"]:
+                if audit["policy"] in ("lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19") and "A8" in row["obs"]["choices"]:
                     choice = "A8"
                 else:
                     choice = next(iter(row["obs"]["choices"]))
@@ -194,6 +201,7 @@ if __name__ == "__main__":
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--seed", type=int, default=417)
     parser.add_argument("--step-timeout", type=int, default=900, help="maximum seconds per training operation")
+    parser.add_argument("--only", choices=("base", "sampler"), help="evaluate one side of the comparison")
     parser.add_argument("--reference", type=Path, help="private previous sampler receipt")
     parser.add_argument("--execute", action="store_true", help="start paid PyTRiO calls")
     args = parser.parse_args()
@@ -201,7 +209,7 @@ if __name__ == "__main__":
         raise ValueError("sampler name")
     run = args.output / args.name
     audit = read(args.panel/"audit.json")
-    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18")
+    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19")
     rows = read(args.panel/"meta.json")
     tok = Tokenizer.from_file(str(args.tokenizer/"tokenizer.json"))
     template = SandboxedEnvironment().from_string(read(args.tokenizer/"tokenizer_config.json")["chat_template"])

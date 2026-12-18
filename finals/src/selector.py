@@ -164,7 +164,9 @@ def names(obs):
     else:
         mapping.update(dict(A0="thermal", A7="fusion", A4="consensus", A5="lower") if obs["signal"] == "init" or "A5" in obs["choices"] or "refit" in obs
                        else {k: v for k, v in (("A0", "shift"), ("A7", "envelope"),
-                                                ("A2", "blend"), ("A3", "pace"), ("A4", "window")) if k in obs["choices"]})
+                                                ("A2", "blend"), ("A3", "pace"), ("A4", "window"), ("A6", "glide")) if k in obs["choices"]})
+    if obs.get("route") and mapping.get("A7") == "fusion":
+        mapping.update(A4="hard", A5="cautious")
     return mapping
 
 
@@ -224,6 +226,28 @@ def compact_policy(obs, methods):
 def transfer_messages(obs):
     named = names(obs)
     methods = {named[k]: v for k, v in obs["choices"].items()}
+    if obs.get("route"):
+        # The summary remains JSON for audit. A single user message avoids
+        # repeating role and schema instructions on every inference.
+        task, kind = obs["task"], obs["signal"]
+        body = dict(task=task, choices=list(methods))
+        if kind != "hold":
+            update = kind == "update"
+            body["signal"] = "update" if update else "init"
+            if update:
+                err = obs.get("parent_error") or obs["train_error"]
+                body["x"] = [obs["new"], round(err[0], 1), round(10*err[1]),
+                             round(obs["outlook"], 1)]
+                if task == "C":
+                    body["x"] += [round(v) for v in obs["cohort"][:2]]
+                    body["x"] += [round(v) for v in obs.get("fleet", [])]
+                if "failed" in obs:
+                    body["retry"] = obs.get("rejected_delta") or True
+            else:
+                body["x"] = [round(obs["val"], 3)] + obs.get("fleet", [])
+                if task == "A":
+                    body["x"] += [None if a is None else round(a, 2) for a in obs["recall"]]
+        return [dict(role="user", content=dump(body))]
     if obs.get("compact"):
         return compact_policy(obs, methods)
     if obs["signal"] == "hold":

@@ -165,6 +165,7 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
                     old = dict(zip(hashes.astype(str).tolist(), matrix))
         except (OSError, KeyError, ValueError, EOFError):
             old = {}
+    missing = []
     hits = 0
     # Hash exact bytes before decoding. For an unchanged cached row, parse
     # only the metadata around the large, already validated waveform.
@@ -200,8 +201,7 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         else:
             current_paths, values = flatten(row["inputs"], extend=extend, stats=stats)
             if projected and projection["model"] is not None:
-                import drift
-                values = drift.project(projection["model"], np.asarray([values]))[0]
+                missing.append(len(features))
         if paths is None:
             paths = current_paths
         if current_paths != paths:
@@ -220,6 +220,13 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         ids.append(identity); seen.add(identity); features.append(values); targets.append(target)
     if not ids:
         raise ValueError("dataset is empty")
+    if missing:
+        # One vectorized projection for newly released rows. Preserve the
+        # order and the exact previous values for every cache hit.
+        import drift
+        batch = np.asarray([features[i] for i in missing], dtype=np.float64)
+        for i, row in zip(missing, drift.project(projection["model"], batch), strict=True):
+            features[i] = row
     matrix = np.asarray(features, dtype=np.float64)
     if projected:
         projection["keys"] = keys

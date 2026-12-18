@@ -40,6 +40,13 @@ def features(x, stats):
                   x[:, 11]/p, x[:, 13]/x[:, 11], x[:, 14]/p, x[:, 16]/r, x[:, 17]*r/p]
         np.log(u, out=u)
     means = terms.mean(0)
+    # Within-flight response to throttle changes and deceleration. Preserve
+    # the original 63 columns and append two centered cross moments.
+    change = np.diff(c, prepend=c[0])
+    shifts = np.stack([np.abs(change), np.maximum(-change, 0.)])
+    shifts -= shifts.mean(1, keepdims=True)
+    shifts /= shifts.std(1, keepdims=True) + .001
+    response = shifts @ terms[:, 28:] / len(x)
     if stats is not None:
         f -= means[28:54]
         u -= means[54:]
@@ -49,7 +56,7 @@ def features(x, stats):
                 stats[k] += v
             else:
                 stats[k] = v
-    return means
+    return np.concatenate((means, response.ravel()))
 
 
 def thermal_arrays(model, head):
