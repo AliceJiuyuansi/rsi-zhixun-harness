@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v8": {"B": "A2", "C": "A7"}, "v8-light": {"B": "A2", "C": "A0"},
+POLICIES = {"bgas": {"B": "A2", "C": "A7"}, "v9": {"B": "A2", "C": "A7"},
+            "v8": {"B": "A2", "C": "A7"}, "v8-light": {"B": "A2", "C": "A0"},
             "v7": {"B": "A2", "C": "A7"}, "v7-light": {"B": "A2", "C": "A0"},
             "v5": {"B": "A0", "C": "A7"}, "strong": {"B": "A2", "C": "A7"},
             "light": {"B": "A0", "C": "A0"}}
@@ -23,12 +24,14 @@ def append(path, item):
         print(json.dumps(item, allow_nan=False), file=f)
 
 
-def replay(data, policy, output, tmp):
+def replay(data, policy, output, tmp, tail=390):
     archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
     if policy.startswith("v7"):
         archive = "lora_ver7.zip"
     if policy.startswith("v8"):
         archive = "lora_ver8.zip"
+    if policy in ("bgas", "v9"):
+        archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if f"{digest}  {archive}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
@@ -46,7 +49,7 @@ def replay(data, policy, output, tmp):
     from baselines.train import metrics, train_run
     from replay_host import LocalRun
 
-    for task, size in (("C", 63), ("B", 390)):
+    for task, size in (("C", 63), ("B", tail)):
         work = tmp/task
         work.mkdir()
         source = data/task/"public"
@@ -63,6 +66,10 @@ def replay(data, policy, output, tmp):
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
+            if policy == "v9" and "A8" not in menu:
+                import selector
+                obs = json.loads(frame["messages"][-1]["content"])
+                action = selector.names(obs).get(action, "hold")
             if action not in menu:
                 action = "A8" if "A8" in menu else next(iter(menu))
             return {"choice": action}
@@ -97,6 +104,7 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("policy", choices=POLICIES)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--tail", type=int, choices=[390, 780], default=390)
     args = parser.parse_args()
     with TemporaryDirectory() as temp:
-        replay(args.data, args.policy, args.output, Path(temp))
+        replay(args.data, args.policy, args.output, Path(temp), args.tail)

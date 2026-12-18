@@ -154,14 +154,40 @@ def narrow(obs):
     return dict(obs, choices={k: v for k, v in obs["choices"].items() if k in allowed})
 
 
+def names(obs):
+    mapping = {"A8": "hold"}
+    if obs["task"] == "A":
+        mapping.update(A0="balanced", A2="light", A7="regularized")
+    elif obs["task"] == "B":
+        mapping.update(dict(A0="spectral", A2="forward") if obs["signal"] == "init"
+                       else dict(A0="shrink", A2="track"))
+    else:
+        mapping.update(dict(A0="thermal", A7="fusion") if obs["signal"] == "init"
+                       else dict(A0="shift", A7="envelope"))
+    return mapping
+
+
 def transfer_messages(obs):
+    named = names(obs)
     if obs["signal"] == "hold":
-        return [dict(role="system", content='从choices选择，输出{"choice":"编号"}。A8保留。'),
-                dict(role="user", content=dump(obs))]
-    system = '只输出{"choice":"候选编号"}，从choices选一项。A提高F1，B/C降低RMSE，A8保留。'
-    if obs["task"] in ("B", "C"):
-        system = '只从choices选一项，降低RMSE。仅输出{"choice":"编号"}。'
-    return [dict(role="system", content=system), dict(role="user", content=dump(obs))]
+        system = '只输出{"choice":"hold"}，无新增可训练方案。'
+    else:
+        guide = {
+            "A": "提高F1，阵列为各类召回率。ridge越小正则越弱。",
+            "B": ("降低跨工况RMSE。spectral频带回归，forward额外用训练集内部前向验证校正长期偏差。"
+                  if obs["signal"] == "init" else
+                  "降低RMSE。shrink弱校正，track强跟踪新增训练偏差。"),
+            "C": ("降低新发动机RMSE。thermal双温度模型，fusion增加气路和分布外保护。"
+                  if obs["signal"] == "init" else
+                  "降低下一批寿命RMSE。shift弱平移，envelope适合持续退化和高估，按相近信号限制高寿命预测。"),
+        }
+        system = '只输出{"choice":"方法名"}，只从choices选一项。' + guide[obs["task"]]
+        if "train_error" in obs:
+            system += "train_error为新增训练中位真值减估计、预测偏高比例。"
+    payload = dict(obs, choices={named[k]: v for k, v in obs["choices"].items()})
+    if "failed" in obs:
+        payload["failed"] = [named[k] for k in obs["failed"]]
+    return [dict(role="system", content=system), dict(role="user", content=dump(payload))]
 
 
 def choose(rnd, obs, calls):
@@ -171,9 +197,12 @@ def choose(rnd, obs, calls):
     start = time.monotonic()
     reply = rnd.model(msg, max_tokens=min(40, rnd.max_output_tokens), temperature=0, enable_thinking=False)
     raw = reply.text
-    choice, why = parse(raw, obs["choices"])
-    if why and "signal" in obs:
-        choice = next(iter(obs["choices"]))
+    mapping = {k: k for k in obs["choices"]}
+    if "signal" in obs:
+        named = names(obs)
+        mapping = {named[k]: k for k in obs["choices"]}
+    label, why = parse(raw, mapping)
+    choice = mapping[label] if not why else next(iter(obs["choices"]))
     if why and "c_policy" in obs:
         choice = obs["c_policy"]["default"]
     usage = reply.response.get("usage") or {}
@@ -183,6 +212,7 @@ def choose(rnd, obs, calls):
             raw=raw[:600],
             choice=choice,
             fallback=why,
+            mapping=mapping,
             observation=json.loads(msg[-1]["content"]),
             input_sha256=hashlib.sha256(dump(msg).encode()).hexdigest(),
             seconds=time.monotonic() - start,

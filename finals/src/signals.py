@@ -4,7 +4,7 @@ import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
 
-WIDTH = {"A": 96, "B": 128, "C": 28}
+WIDTH = {"A": 96, "B": 128, "C": 63}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
     "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
@@ -24,17 +24,8 @@ def features(signal, stats):
         else:
             energy = power.reshape(128, -1).sum(1)
         return np.log(energy + 1e-12)
-    # W controls, physically scaled. Fit the temperature response across time
-    # bins, then retain only flight means for the nonlinear health readout.
-    a, b, c, d = ((signal[:, :4] - [20000, .6, 70, 460]) / [14000, .2, 15, 50]).T
-    w = np.column_stack([a, b, c, d, a*a, b*b, c*c, d*d, a*b, a*c, a*d, b*c, b*d, c*d,
-                         a**3, b**3, c**3, d**3, a*a*c, b*b*c, c*c*a, c*c*b, a*b*c,
-                         a*b*b, a*a*b, np.ones(len(a))])
-    temp = signal[:, 6:8]  # X_s channels 02 and 03
-    if stats is not None:
-        stats["gram"] += w.T @ w
-        stats["rhs"] += w.T @ temp
-    return np.r_[w.mean(0), temp.mean(0)]
+    from c_inverse import features as c_features
+    return c_features(signal, stats)
 
 
 def splits(meta, data, state):
@@ -62,6 +53,10 @@ def inputs(meta, split):
 
 def design(x, task, head):
     z = x[:, -WIDTH[task]:]
+    if task == "A" and head.get("relative_spectrum"):
+        # Sensor gain adds different constants to log power and log envelope.
+        a, b = z[:, :64], z[:, 64:]
+        return np.column_stack((a-a.mean(1, keepdims=True), b-b.mean(1, keepdims=True)))
     if task == "C":
         return z[:, -1:] - z[:, :-1] @ np.asarray(head["beta"])[:, None]
     return z
@@ -82,7 +77,7 @@ def fit(parent, train, spec):
     if spec not in PLANS[task].values():
         raise ValueError("unknown readout")
     child = deepcopy(parent)
-    head = dict(spec=spec, train=train["sha256"])
+    head = dict(spec=spec, train=train["sha256"], relative_spectrum=True)
     if task == "C":
         stats = train["condition"]
         head["beta"] = np.linalg.solve(stats["gram"] + .001*np.eye(26), stats["rhs"]).tolist()

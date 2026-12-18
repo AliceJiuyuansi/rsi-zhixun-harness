@@ -1,5 +1,24 @@
 # 训练和实验记录
 
+## lora_ver9
+
+从仓库根目录运行。DATA 指向官方 v4 数据目录，LOG 为私有空目录。以下命令独立加载两版 ZIP，不需要调用模型服务。B、C 每段两轮的脚本动作优先选 A2、A7，遇到拒绝优先保留，否则使用菜单剩余项。逐台留出只执行一次 A7 更新。真实 Sampler 与固定动作回放分开记录。见[版本报告](../records/lora_ver9.md)。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python finals/package.py all
+python finals/test_v9.py
+for version in lab60_bgas lora_ver9; do
+  python finals/training/replay_gain.py "$DATA" "$version" > "$LOG/gain-$version.jsonl"
+  python finals/training/replay_engines.py "$DATA" "$version" > "$LOG/engines-$version.jsonl"
+done
+for policy in bgas v9; do
+  for tail in 390 780; do
+    python finals/training/replay_transfer.py "$DATA" "$policy" "$LOG/$policy-$tail" --tail "$tail"
+  done
+done
+```
+
 ## lora_ver8
 
 在仓库根目录使用下方的环境，DATA 指向 v4 数据根目录，LOG 指向空的私有输出目录。A、B、C 各两轮真实推理的原始返回和回执仅作队内留档。以下命令使用固定动作，不发起网络请求。第一项回放包含 B 和 C，第二项逐台留出 C 的四台发动机。两个版本各用独立进程加载对应 ZIP。第二项只比较模型和验证门槛，运行时只给出已经释放的训练行。输出中的 adopted_after 以已完成的段号标记更新。

@@ -68,7 +68,8 @@ def replay(root, tmp, action):
                                        new=np.ones(len(added), bool), sha256=digest)
                 trial = signals.fit(active, update, drift.ADAPT["C"][action])
                 a, b = signals.measure(active, check), signals.measure(trial, check)
-                if drift.gate(a, b) and signals.guard(a, b):
+                if (drift.accept("C", a, b) if hasattr(drift, "accept")
+                        else drift.gate(a, b) and signals.guard(a, b)):
                     active = trial
                     adopted.append(stage+1)
             yield dict(fold=index, count=len(rows), action=action, rmse=scores, adopted_after=adopted)
@@ -77,7 +78,7 @@ def replay(root, tmp, action):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     args = parser.parse_args()
     archive = ROOT/"dist"/(args.version+".zip")

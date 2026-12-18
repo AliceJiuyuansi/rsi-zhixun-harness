@@ -198,7 +198,11 @@ class Model:
                 np.lib.format.write_array(buffer, arrays[name], allow_pickle=False)
                 info = zipfile.ZipInfo(name + ".npy", date_time=(1980, 1, 1, 0, 0, 0))
                 info.external_attr = 0o600 << 16
-                archive.writestr(info, buffer.getvalue())
+                if name == "metadata" and "inverse_c" in self.meta.get("signal_v5", {}):
+                    # Keep the same Unicode NPY schema and archive validation.
+                    archive.writestr(info, buffer.getvalue(), zipfile.ZIP_DEFLATED, compresslevel=1)
+                else:
+                    archive.writestr(info, buffer.getvalue())
 
     @classmethod
     def load(cls, path):

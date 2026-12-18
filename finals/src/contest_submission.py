@@ -13,6 +13,7 @@ import decision as d
 from baselines.data import json_value, sha256, MAX_BYTES
 import signals
 import drift
+import adaptation
 import selector as sel
 import numpy as np
 
@@ -117,6 +118,9 @@ class Session:
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
+            if added and train is not None and train["projected"] and any(opts.values()):
+                stats = adaptation.summary(self.meta["signal_v5"], train)
+                obs["train_error"] = [stats["residual"], stats["over"]]
         if self.metric == "macro_f1" and self.before == 1.0:
             opts = {"A8": None}
         if list(opts) == ["A8"]:
@@ -173,10 +177,18 @@ class Session:
                 thermal = not update and self.meta["profile"] == "C"
                 gradients = child.meta["steps"] - self.meta["steps"] if thermal else 0
                 kind = "thermal_solve_and_mlp" if thermal else "linear_solve"
-                result = dict(spec=opts[key], steps=2 + gradients if thermal else 1,
+                result = dict(spec=opts[key], steps=2 + gradients if thermal else (
+                                  2 if not update and "forward_half" in child.meta["signal_v5"] else 1),
                               update_kind="median_residual" if update else kind, value=value, val=measured,
                               source=self.calls[0]["call_id"] if not why else "fallback",
                               gain=self.gain(value))
+                if update:
+                    result["update_kind"] = opts[key].get("method", "anchored_shift")
+                if thermal and "inverse_c" in child.meta["signal_v5"]:
+                    # One condition solve plus one precision solve per RUL support value.
+                    result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
+                    result["steps"] += result["inverse_steps"] + 1  # support SVD
+                    result["update_kind"] = "thermal_gas_support"
                 d.encode(result)
             self.results[key] = result
             self.report["gain_vs_parent"] = result["gain"]
@@ -187,11 +199,11 @@ class Session:
             return self.finish("training_hold", "候选训练失败，保留父件")
         if not update and result["gain"] <= 0:
             return self.finish("hold", "候选未超过同验证集父件")
-        if update and not drift.gate(parent_score, measured):
+        if update and not drift.accept(self.meta["profile"], parent_score, measured):
             return self.finish("drift_hold", "新增或历史验证样本误差超限，保留父模型")
         if update and result["gain"] <= 0:
             self.report["recent_recovery"] = True
-        if not signals.guard(parent_score, measured):
+        if not update and not signals.guard(parent_score, measured):
             return self.finish("worst_hold", "平均指标改善，但最差分组损失扩大，保留父模型")
         if self.near_deadline():
             return self.finish("budget_hold", "上传余量不足")

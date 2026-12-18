@@ -5,12 +5,14 @@ import json
 from zipfile import BadZipFile
 
 import numpy as np
+import adaptation
 from baselines.data import read_dataset
 from evidence import TrainingSplit, _regression
 from signals import PLANS, WIDTH
 
 ADAPT = {"B": {"A0": {"strength": .5}, "A2": {"strength": .9}},
-         "C": {"A0": {"strength": .45}, "A7": {"strength": .9}}}
+         "C": {"A0": {"strength": .45, "method": "shift"},
+               "A7": {"strength": .9, "method": "envelope"}}}
 
 
 def _health(x):
@@ -32,19 +34,38 @@ def _design(task, x, head):
         raise ValueError("invalid transfer input")
     features = x[:, -width:]
     if task == "C":
-        return features[:, -2:] - features[:, :-2] @ head["beta"]
+        return features[:, 26:28] - features[:, :26] @ head["beta"]
     return features
 
 
 def fit(parent, train, spec):
     if not isinstance(train, TrainingSplit):
         raise ValueError("training split required")
+    half = None
+    if (parent.meta["profile"] == "B" and not train.get("projected")
+            and spec == PLANS["B"]["A2"]):
+        x, y = train["x"], train["y"]
+        # Use order solely to form a forward holdout inside the training split.
+        cut = 4 * len(y) // 5
+        if 0 < cut < len(y):
+            prefix = TrainingSplit(x=x[:cut], y=y[:cut],
+                                   sha256=sha256(x[:cut].tobytes()+y[:cut].tobytes()).hexdigest())
+            probe = _fit(parent, prefix, spec)
+            half = .5 * float(np.mean(predict(probe, x[cut:]) - y[cut:]))
+    return _fit(parent, train, spec, half)
+
+
+def _fit(parent, train, spec, half=None):
     task = parent.meta["profile"]
     child = deepcopy(parent)
     if train.get("projected"):
         if spec not in ADAPT[task].values() or not train["new"].any():
             raise ValueError("update requires new training rows")
         head = child.meta["signal_v5"]
+        if head.get("transfer") == 9:
+            adaptation.calibrate(task, head, train, spec)
+            return child
+        # Compatibility with historical checkpoints without a correction bank.
         p, signature = train["x"][train["new"]].T
         err = train["y"][train["new"]] - p
         limit = .32 * head["max_rul"]
@@ -72,7 +93,7 @@ def fit(parent, train, spec):
     if spec not in PLANS[task].values():
         raise ValueError("unknown primary model")
     x, y = train["x"], train["y"]
-    head = dict(transfer=8, spec=spec, train=train["sha256"], max_rul=float(y.max()),
+    head = dict(transfer=9, spec=spec, train=train["sha256"], max_rul=float(y.max()),
                 bias=float(y.mean()))
     if task == "C":
         stats = train["condition"]
@@ -96,6 +117,13 @@ def fit(parent, train, spec):
         tail = np.max(health/threshold, axis=1) >= 1
         head.update(threshold=threshold.tolist(), tail=float(y[tail].mean() if tail.any() else y.mean()))
         weights = np.linalg.solve(z.T@z+spec["penalty"]*z.size*np.eye(z.shape[1]), z.T@(y-y.mean()))
+    # A zero gas block in any training flight leaves the thermal A7 head intact.
+    if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
+        import c_inverse
+        head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
+        head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
+    if half is not None:
+        head["forward_half"] = half
     head["weights"] = weights.tolist()
     head["anchor"] = sha256(json.dumps(head, sort_keys=True, allow_nan=False).encode()).hexdigest()
     child.meta["signal_v5"] = head
@@ -117,6 +145,9 @@ def _thermal_blend(thermal, signature, prior, initial, mix):
 def project(model, x):
     """These two numbers depend only on the input and the frozen training model."""
     head, task = model.meta["signal_v5"], model.meta["profile"]
+    if "inverse_c" in head:
+        import c_inverse
+        head = c_inverse.thermal_arrays(model, head)
     z = (_design(task, x, head)-head["mean"])/head["scale"]
     if task == "C":
         out = _thermal_kernel(z, head) @ head["weights"] + head["bias"]
@@ -130,6 +161,10 @@ def project(model, x):
         scale, bias = model.meta["target_scale"], model.meta["target_mean"]
         out = _thermal_blend(out, signature, np.maximum(0, logits[:, 0]*scale+bias),
                              np.maximum(0, initial*scale+bias), head["spec"]["mlp"])
+        if "inverse_c" in head:
+            out = c_inverse.predict(head["inverse_c"], x[:, 46:], out.clip(0, head["max_rul"]))
+            if "support" in head:
+                out = adaptation.transport(head, x[:, 46:], out, np.maximum(0, initial*scale+bias))
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
         severity = np.max(_health(x)/head["threshold"], axis=1)
@@ -141,6 +176,8 @@ def project(model, x):
 
 def corrected(meta, projection):
     head = meta["signal_v5"]
+    if head.get("transfer") == 9:
+        return adaptation.predict(meta["profile"], head, projection)
     out, signature = projection.T
     local = head.get("local")
     if local:
@@ -155,6 +192,9 @@ def corrected(meta, projection):
             offset = np.maximum(offset, -5-5*np.clip((out-20)/18, 0, 1))
             proximity *= np.clip(out/18, 0, 1)
         out = out + offset*proximity
+    elif meta["profile"] == "B" and "forward_half" in head:
+        # Keep cached projections and every local fit on the original scale.
+        out = out - head["forward_half"]
     return out.clip(0, head["max_rul"])
 
 
@@ -243,6 +283,26 @@ def gate(parent, child):
                 and child["rmse"] <= 1.02*parent["rmse"]
                 and parent["fresh_rmse"] > parent["historic_rmse"])
     return stable and (better or recovery)
+
+
+def accept(task, parent, child):
+    from signals import guard
+    if task == "B" and parent.get("fresh_n", 0) >= 8:
+        # A large legacy validation set can mask material progress in a new cohort.
+        recovery = (child["fresh_rmse"] < .8*parent["fresh_rmse"]
+                    and child["historic_rmse"] <= 1.001*parent["historic_rmse"]
+                    and child["rmse"] <= 1.001*parent["rmse"])
+        return (gate(parent, child) or recovery) and guard(parent, child)
+    if task != "C" or not 0 < parent.get("fresh_n", 0) <= 4:
+        return gate(parent, child) and guard(parent, child)
+    # One or two labels give a noisy estimate of the next cohort. Bound the
+    # trade on three independent slices and require an actual predictive change.
+    limit = max(2*parent["fresh_rmse"], 2.5*parent["historic_rmse"])
+    return (child["rmse"] != parent["rmse"]
+            and child["historic_rmse"] <= 1.04*parent["historic_rmse"]
+            and child["rmse"] <= 1.08*parent["rmse"]
+            and child["fresh_rmse"] <= limit
+            and child["worst_loss"] <= 1.10*parent["worst_loss"])
 
 
 def menu(meta, train_hash, metrics, history, number, fresh_n):
