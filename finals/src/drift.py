@@ -21,6 +21,8 @@ def updates(task, head, count):
     if task == "C" and head.get("revision") == 14 and head.get("consensus") and count >= 4:
         if head.get("plateau"):
             choices = dict(choices, A7=dict(method="envelope", strength=.95))
+            if head.get("fleet") and not head.get("bank"):
+                choices["A4"] = dict(method="window", strength=.95)
         return {**choices,
                 "A2": dict(method="blend", strength=.55, cold=.65, history=.7),
                 "A3": dict(method="pace", strength=.85, cold=.15, history=.25)}
@@ -130,14 +132,14 @@ def _fit(parent, train, spec, half=None):
         head.update(threshold=threshold.tolist(), tail=float(y[tail].mean() if tail.any() else y.mean()))
         weights = np.linalg.solve(z.T@z+spec["penalty"]*z.size*np.eye(z.shape[1]), z.T@(y-y.mean()))
     # A zero gas block in any training flight leaves the thermal A7 head intact.
-    if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
+    if task == "C" and spec.get("fleet") and x[:, 46:].any(axis=1).all():
         import c_inverse
         head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
         head.update(plateau=True, consensus=True, revision=14, gradual=True, signed=True)
         head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
-        from cold_start import fit_guard
-        head["guard"] = fit_guard(head, train)
+        import fleet
+        head["fleet"] = fleet.fit(head, train, z)
         bias = adaptation.fit_transfer(z, x[:, 46:], y, head)
         if bias is not None:
             head["transfer_bias"] = bias
@@ -196,6 +198,10 @@ def project(model, x):
                     if head.get("plateau"):
                         from wear import plateau
                         window = plateau(head, x[:, 46:], z, out, signature, cold)
+                        if head.get("fleet"):
+                            import fleet
+                            first = fleet.predict(head, x[:, 46:], z, out, signature, cold, window)
+                            return np.column_stack((out, signature, window, first))
                         if head.get("guard"):
                             from cold_start import protect
                             guarded = protect(head, x[:, 46:], z, out, signature, cold, window)
@@ -265,7 +271,7 @@ def splits(model, data, state):
     def load(name, path, fit_stats=None):
         file = state / (name+"-projection.npz")
         head = meta.get("signal_v5", {})
-        width = 4 if head.get("guard") else 3 if head.get("consensus") else 2
+        width = 4 if head.get("guard") or head.get("fleet") else 3 if head.get("consensus") else 2
         old, prior, digest = _lookup(file, anchor, width)
         projection = dict(lookup=old, model=model if anchor else None)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)

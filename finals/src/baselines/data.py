@@ -57,7 +57,7 @@ def decode_signal(inputs):
         signal = np.frombuffer(raw, "<f8").reshape(512, 18)
     else:
         raise ValueError("unexpected signal fields")
-    if not np.isfinite(signal).all():
+    if "ims_i16le_planes" not in inputs and not np.isfinite(signal).all():
         raise ValueError("nonfinite signal")
     return signal
 
@@ -75,13 +75,16 @@ def signal_features(inputs, signal=None):
         values = np.average(signal, axis=0, weights=weights)
         names = [f"condition_{i:02d}" for i in range(4)] + [f"sensor_{i:02d}" for i in range(14)]
         return {k: round(float(v), 9) for k, v in zip(names, values)}
-    x = signal - signal.mean()
-    rms = np.sqrt(np.mean(x*x))
+    x = signal - signal.sum()/len(signal)
+    rms = np.sqrt((x*x).sum()/len(x))
     if not rms:
         raise ValueError("constant vibration signal")
-    features = dict(rms=rms, peak_to_peak=np.ptp(x), crest=np.max(np.abs(x))/rms,
-                    kurtosis=np.mean(np.square(np.square(x/rms))), mean_abs=np.mean(np.abs(x)),
-                    diff_rms=np.sqrt(np.mean(np.diff(x)**2)))
+    absolute = np.abs(x)
+    delta = np.diff(x)
+    squared = np.square(x/rms)
+    features = dict(rms=rms, peak_to_peak=np.ptp(x), crest=absolute.max()/rms,
+                    kurtosis=np.square(squared).sum()/len(x), mean_abs=absolute.sum()/len(x),
+                    diff_rms=np.sqrt(np.square(delta).sum()/len(delta)))
     result = {k: round(float(v), 9) for k, v in features.items()}
     if "ims_i16le_planes" in inputs:
         # Causal RMS summaries accompany each snapshot because prediction is stateless.

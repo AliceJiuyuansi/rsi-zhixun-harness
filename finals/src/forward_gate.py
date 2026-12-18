@@ -59,7 +59,7 @@ def assess(task, parent, child, train, before, after):
         method = last["bank"][-1].get("method") if last.get("bank") else None
         # Unanimous underestimation supports an envelope correction. Direct
         # shifts and blends are more exposed to a reversal at high RUL.
-        envelope = method == "envelope"
+        envelope = method in ("envelope", "window")
         conflict = (reliable and (not envelope or info["over"] > 0)
                     and info["level"] >= .5*head["max_rul"]
                     and move > .05*info["span"] and overshoot > 0

@@ -82,6 +82,9 @@ def panel(task, tmp):
             opts, obs = drift.menu(parent.meta, digest, before, [], 1, 0)
             def loss(model):
                 return signals.measure(model, test)["rmse"]
+        if args.v18 and task == "C":
+            import fleet
+            obs["fleet"] = fleet.evidence(parent, train)
         cost = loss(parent)
         details, effective, models = {}, {}, {}
         for k, spec in opts.items():
@@ -124,6 +127,9 @@ def panel(task, tmp):
             if args.v16:
                 from forward_gate import forecast
                 obs["outlook"] = round(forecast(task, head, t)["forward"], 2)
+            if args.v18 and task == "C":
+                import fleet
+                obs["fleet"] = fleet.evidence(parent, t)
             summary = adaptation.summary(head, t)
             obs["train_error"] = [summary["residual"], summary["over"]]
             if task == "C":
@@ -236,7 +242,7 @@ def select():
         if (args.forward or args.v16) and r["split"] == "train" and group == "start":
             # Prevent a weak initial classifier or readout on a very short prefix
             # from dominating the transfer policy. Never change a winner label.
-            if r["label"] != {"A":"A0","B":"A2","C":"A7"}[r["task"]]:
+            if not (args.v18 and r["task"] == "C") and r["label"] != {"A":"A0","B":"A2","C":"A7"}[r["task"]]:
                 continue
         groups[(r["split"], r["task"], group)].append(r)
     for (split, task, group), batch in groups.items():
@@ -277,7 +283,9 @@ if __name__ == "__main__":
     parser.add_argument("--forward", action="store_true", help="include disjoint forward B histories")
     parser.add_argument("--horizon", action="store_true", help="two-block C labels, reuse guard A/B")
     parser.add_argument("--v17", action="store_true", help="single method response and C cold guard")
+    parser.add_argument("--v18", action="store_true")
     args = parser.parse_args()
+    args.v17 = args.v17 or args.v18
     args.v16 = args.v16 or args.v17
     if args.v16 and (args.forward or args.horizon):
         parser.error("use --v16 by itself")
@@ -285,7 +293,7 @@ if __name__ == "__main__":
         args.forward = True
     dest = args.output
     dest.mkdir(parents=True, exist_ok=False, mode=0o700)
-    archive = ROOT/"dist"/("lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
+    archive = ROOT/"dist"/("lora_ver18.zip" if args.v18 else "lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("archive mismatch")

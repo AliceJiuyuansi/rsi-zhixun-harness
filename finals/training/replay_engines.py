@@ -108,7 +108,7 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                                            new=np.ones(len(added), bool), sha256=digest)
                     plans = (drift.updates("C", active.meta["signal_v5"], len(added))
                              if hasattr(drift, "updates") else drift.ADAPT["C"])
-                    chosen = update_key or action
+                    chosen = update_key or ("A7" if action in ("A4","A5") else action)
                     trial = signals.fit(active, update, plans[chosen])
                     a = signals.measure(active, check)
                     def evaluate(candidate):
@@ -156,9 +156,9 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16", "lora_ver17"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16", "lora_ver17", "lora_ver18"])
     parser.add_argument("--final-audit", action="store_true", help="also audit the selected final model on the full replay")
-    parser.add_argument("--action", default="A7", choices=["A0", "A7"])
+    parser.add_argument("--action", default="A7", choices=["A0", "A7", "A4", "A5"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
                         help="omit a fraction of the held trajectory before sampling")
@@ -172,7 +172,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.alternate and not args.matched:
         parser.error("alternate requires matched mode")
-    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16", "lora_ver17"):
+    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16", "lora_ver17", "lora_ver18"):
         parser.error("matched mode requires ver12 or newer")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()

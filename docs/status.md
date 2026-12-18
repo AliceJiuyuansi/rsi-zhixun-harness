@@ -1,5 +1,10 @@
 # 项目进度快照
 
+## 2026-12-18 · lora_ver18
+
+- [实验与限制](../finals/records/lora_ver18.md)记录了 C 分设备留出、两组真实微调权重的表现、B 的单条预测开销与数值一致性。
+- [发布微调记录](../finals/records/lv18-abc-cohort-r16-e2-s1218.md)与[研究对照](../finals/records/lv18-abc-fleet-r16-e2-s1118.md)分别留档。旧 29 份 ZIP 摘要不变。
+
 ## 2026-12-18 · lora_ver17
 
 - [C 冷启动和后续阶段对照](../finals/records/lora_ver17.md)。固定动作下，420 条配对轨迹首段 RMSE 从 6.601 降到 6.293，最大单段误差从 15.903 降到 14.769。部分设备和第四段仍有回退。

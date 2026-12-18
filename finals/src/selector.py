@@ -162,9 +162,9 @@ def names(obs):
         mapping.update(dict(A0="spectral", A2="forward") if obs["signal"] == "init"
                        else dict(A0="shrink", A2="track"))
     else:
-        mapping.update(dict(A0="thermal", A7="fusion") if obs["signal"] == "init"
+        mapping.update(dict(A0="thermal", A7="fusion", A4="consensus", A5="lower") if obs["signal"] == "init" or "A5" in obs["choices"] or "refit" in obs
                        else {k: v for k, v in (("A0", "shift"), ("A7", "envelope"),
-                                                ("A2", "blend"), ("A3", "pace")) if k in obs["choices"]})
+                                                ("A2", "blend"), ("A3", "pace"), ("A4", "window")) if k in obs["choices"]})
     return mapping
 
 
@@ -213,6 +213,8 @@ def compact_policy(obs, methods):
             payload = {"task": task, "choices": ["hold"]}
         else:
             payload["choices"] = list(methods)
+            if "fleet" in obs:
+                payload["fleet"] = obs["fleet"]
             if task == "A":
                 payload["signal"] = "init"
         system = "只输出候选名" if kind != "update" else "降低后续误差。只输出候选名"

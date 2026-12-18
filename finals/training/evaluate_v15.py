@@ -95,7 +95,7 @@ def run(args):
 if __name__ == "__main__":
     os.umask(0o077)
     cli = argparse.ArgumentParser()
-    cli.add_argument("--version", choices=["v15", "v16", "v17"], default="v15")
+    cli.add_argument("--version", choices=["v15", "v16", "v17", "v18"], default="v15")
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--sparse", action="store_true")

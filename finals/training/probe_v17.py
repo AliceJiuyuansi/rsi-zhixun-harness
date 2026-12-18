@@ -13,7 +13,7 @@ from replay_transfer import ROOT, append
 
 
 def probe(args, tmp):
-    z = ROOT/"dist"/"lora_ver17.zip"
+    z = ROOT/"dist"/f"lora_ver{args.version}.zip"
     checksum = sha256(z.read_bytes()).hexdigest()
     assert f"{checksum}  {z.name}" in (ROOT/"SHA256SUMS").read_text().splitlines()
     (args.output/"zip.sha256").write_text(checksum)
@@ -43,7 +43,7 @@ def probe(args, tmp):
             work.mkdir()
             train, val = src/"train.jsonl", src/"validation.jsonl"
             initial = args.checkpoints/f"fit-{task}"/"checkpoint.npz"
-            host = LocalRun(work, task, "v17", initial, train, val)
+            host = LocalRun(work, task, "v"+args.version, initial, train, val)
             r = host.step(decide)["configuration"]
             append(args.output/"rounds.jsonl", r)
             assert len(host.queries)==1 and len(host.candidates)<=1 and r["state_saved"]
@@ -69,6 +69,7 @@ if __name__ == "__main__":
     for key in ("weights", "tokenizer", "python"):
         parser.add_argument("--"+key, required=True)
     parser.add_argument("--execute",action="store_true",required=True)
+    parser.add_argument("--version", choices=["17", "18"], default="17")
     args = parser.parse_args()
     args.policy = "live"
     args.output.mkdir(parents=True,exist_ok=False)

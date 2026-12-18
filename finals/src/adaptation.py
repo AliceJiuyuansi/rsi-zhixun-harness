@@ -66,10 +66,17 @@ def calibrate(task, head, train, spec):
                  offset=float(power*np.clip(stats["residual"], -limit, limit)))
     if engine:
         local["method"] = spec["method"]
-        envelope = spec["method"] == "envelope" and stats["count"] >= 4
+        envelope = spec["method"] in ("envelope", "window") and stats["count"] >= 4
         if envelope and head.get("plateau"):
             from wear import window
+            head.pop("bridge", None)
             if window(head, train, stats, power):
+                if head.get("fleet") and len(head["bank"]) == 1:
+                    import fleet
+                    if spec["method"] == "envelope":
+                        fleet.arrival(head, train)
+                    else:
+                        head["bank"][-1]["method"] = "window"
                 return
         local["offset"] = float(np.clip(local["offset"], -10 if envelope else -5, 5))
         # A full upward correction is evidence against a one-sided ceiling.
@@ -156,6 +163,12 @@ def predict(task, head, projection):
         # evaluations in the fitted bank retain the original window baseline.
         if not head.get("bank"):
             return projection[:, 3].copy()
+        if head.get("fleet"):
+            import fleet
+            original = predict(task, head, projection[:, :3])
+            if head.get("bridge") and len(head["bank"]) == 1:
+                original = fleet.adjust(head, projection, original)
+            return fleet.retain(head, projection, original)
         projection = projection[:, :3]
     raw, signature = projection[:, :2].T
     p = reference(head, raw)

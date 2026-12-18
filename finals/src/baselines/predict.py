@@ -13,6 +13,10 @@ import numpy as np
 
 
 def predict(model, inputs):
+    head = model.meta.get("signal_v5", {})
+    if model.meta.get("profile") == "B" and head.get("transfer") == 9 and "anchor" in head:
+        from ims import predict as bearing
+        return {"outputs": {"value": bearing(model, inputs)}}
     paths, values = flatten(inputs, extend="signal_v5" in model.meta)
     if paths != model.meta["paths"]:
         raise ValueError("prediction feature schema differs from checkpoint")

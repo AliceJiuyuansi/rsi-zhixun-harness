@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 import os
+import hashlib
 import tempfile
 import math
 import time
@@ -119,6 +120,14 @@ class Session:
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
+            if self.meta["profile"] == "C" and any(opts.values()):
+                import fleet
+                if train is not None:
+                    obs["fleet"] = fleet.evidence(self.parent, train)
+                elif "fleet" in cached.get("evidence", {}):
+                    obs["fleet"] = cached["evidence"]["fleet"]
+                if "fleet" in obs:
+                    self.evidence = {"fleet": obs["fleet"]}
             if obs.get("failed"):
                 for prior in reversed(self.history):
                     config = prior.get("configuration") or {}
@@ -145,7 +154,7 @@ class Session:
                         0 < estimate["over"] < 1 and stats["spread"] > .015):
                     obs["reversal"] = round(estimate["stress"], 2)
             if added and any(opts.values()):
-                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error", "outlook", "reversal") if k in obs}
+                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error", "outlook", "reversal", "fleet") if k in obs}
         # A deliberate no-op applies only to this exact parent and these two files.
         retained = bool(cached and cached.get("voluntary_hold"))
         if retained:
@@ -238,6 +247,9 @@ class Session:
                         local = child.meta["signal_v5"]["bank"][-1]
                         if local.get("mode") == "window":
                             result.update(update_kind="window", correction=local.copy())
+                            if child.meta["signal_v5"].get("bridge"):
+                                result["bridge"] = child.meta["signal_v5"]["bridge"]
+                                result["steps"] += 1
                         elif "mode" in local:
                             result.update(update_kind=local["mode"],
                                           correction={k: local[k] for k in
@@ -253,6 +265,10 @@ class Session:
                     result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
                     result["steps"] += result["inverse_steps"] + 1  # support SVD
                     result["update_kind"] = "thermal_gas_consensus"
+                    fleet_head = child.meta["signal_v5"].get("fleet")
+                    if fleet_head:
+                        result.update(cold_start=fleet_head["mode"], curves=len(fleet_head["lines"]))
+                        result["steps"] += len(fleet_head["lines"]) + 1
                     if child.meta["signal_v5"].get("guard"):
                         result["cold_start"] = "bounded_gas_contrast"
                         result["steps"] += 1  # joint conditional projection
@@ -307,8 +323,9 @@ class Session:
                     return None
                 if "sizes" in doc and doc["sizes"][key] != src.stat().st_size:
                     return None
-                if sha256(src.read_bytes()) != doc[key]:
-                    return None
+                with src.open("rb") as stream:
+                    if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != doc[key]:
+                        return None
             if doc["val_n"] > 0 and math.isfinite(doc["metrics"][self.metric]):
                 return doc
         except (KeyError, TypeError, ValueError, OSError):

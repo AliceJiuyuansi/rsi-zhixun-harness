@@ -1,5 +1,49 @@
 # 训练和实验记录
 
+## lora_ver18
+
+与下节相同的环境和数据。以仓库根目录为工作目录。先创建私有 LOG，执行下节版本对照所需的 16、17 回放命令，保存到同一个 LOG/eval 下。下面演示 fusion 初始动作。对照时将 A7 换为 A4，分别保留目录。其它更新按默认动作。使用 report_v18.py 时 V17、V16 是保留了旧版真实调用回执的实验目录。配对单位为同设备、同起点、同抽样计划，跨版本不共享模型状态。
+
+```bash
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG/eval"
+python finals/package.py all
+(cd finals/dist && sha256sum --check ../SHA256SUMS)
+python finals/test_v18.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+run_cohort() {
+  python finals/training/replay_engines.py "$DATA" lora_ver18 --matched --action A7 "$@"
+}
+run_cohort --stress 20 > "$LOG/eval/18-primary.jsonl"
+run_cohort --stress 20 --alternate --seed-base 32027 > "$LOG/eval/18-confirm.jsonl"
+run_cohort --stress 8 --irregular --seed-base 72413 > "$LOG/eval/18-irregular.jsonl"
+run_cohort --stress 10 --alternate --seed-base 108037 --final-audit > "$LOG/eval/18-retention.jsonl"
+for v in 18 17 17 18 18 17; do
+  python finals/training/bench_ims.py "$DATA" "$CHECKPOINTS" "$v" >> "$LOG/ims.jsonl"
+done
+python finals/training/panel_v14.py "$DATA" "$LOG/panel" --v18
+python finals/training/risk_v16.py "$LOG/panel" "$LOG/risk"
+```
+
+后续命令实际调用 PyTRiO。PT 为已经登录的 Python，TOK 为 Qwen3.5-4B 分词器目录，NAME 使用新的唯一编号。发布记录为 lv18-abc-cohort-r16-e2-s1218，研究权重使用更早的实验快照和种子 1118。
+
+```bash
+"$PT" -B finals/training/sampler.py train "$LOG/risk" "$TOK" "$LOG" "$NAME" --rank 16 --lr .0001 --epochs 2 --seed 1218 --batch 60 --execute
+"$PT" -B finals/record_sampler.py "$LOG/$NAME" "$LOG/samplers" "$NAME"
+weights="$LOG/$NAME/weights.json"
+live_cohort() {
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/$1" --version v18 --policy live --weights "$weights" --python "$PT" --tokenizer "$TOK" --execute "${@:2}"
+}
+live_cohort fleet
+live_cohort fleet-sparse --sparse
+python finals/training/audit_v15.py --v18 "$weights" "$LOG/fleet" "$LOG/fleet-sparse" "$LOG/fleet-trace.csv" > "$LOG/fleet-sdk.json"
+python finals/training/probe_v17.py "$DATA" "$CHECKPOINTS" "$LOG/initial" --version 18 --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+python finals/training/bench_a_v17.py "$DATA" "$LOG/a-18" 18 --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+"$PT" -B finals/training/sampler.py compare "$LOG/risk" "$TOK" "$LOG" "$NAME" --execute
+python finals/training/report_v18.py "$LOG" "$NAME" "$V17" "$V16"
+```
+
 ## lora_ver17
 
 使用 Python 3.11、NumPy 1.26.4 和现场赛 SDK 1.0.10。以下命令从仓库根目录运行。DATA 为 v4 三个公开包解压目录，CHECKPOINTS 为按官方命令生成的 CPU 初始模型目录，LOG 指向新的私有目录。先检查全部版本的摘要和 v4 输入输出，再用同一组训练设备及种子对比 C。

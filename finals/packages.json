@@ -1,5 +1,6 @@
 {
-  "lora_ver17": {
+  "lora_ver18": {
+    "src/ims.py": "src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "src/contest_submission.py",
@@ -15,6 +16,25 @@
     "src/adaptation.py": "src/adaptation.py",
     "src/forward_gate.py": "src/forward_gate.py",
     "src/wear.py": "src/wear.py",
+    "src/cold_start.py": "src/cold_start.py",
+    "src/fleet.py": "src/fleet.py"
+  },
+  "lora_ver17": {
+    "src/c_inverse.py": "src/c_inverse.py",
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver17/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver17/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "variants/lora_ver17/src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "variants/lora_ver17/src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
+    "src/signals.py": "variants/lora_ver17/src/signals.py",
+    "src/drift.py": "variants/lora_ver17/src/drift.py",
+    "src/adaptation.py": "variants/lora_ver17/src/adaptation.py",
+    "src/forward_gate.py": "variants/lora_ver17/src/forward_gate.py",
+    "src/wear.py": "variants/lora_ver17/src/wear.py",
     "src/cold_start.py": "src/cold_start.py"
   },
   "lora_ver16": {
@@ -27,12 +47,12 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver16/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
-    "src/signals.py": "src/signals.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
+    "src/signals.py": "variants/lora_ver17/src/signals.py",
     "src/drift.py": "variants/lora_ver16/src/drift.py",
     "src/adaptation.py": "variants/lora_ver16/src/adaptation.py",
-    "src/forward_gate.py": "src/forward_gate.py",
-    "src/wear.py": "src/wear.py"
+    "src/forward_gate.py": "variants/lora_ver17/src/forward_gate.py",
+    "src/wear.py": "variants/lora_ver17/src/wear.py"
   },
   "lora_ver15": {
     "src/c_inverse.py": "src/c_inverse.py",
@@ -44,7 +64,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver15/src/drift.py",
     "src/adaptation.py": "variants/lora_ver15/src/adaptation.py",
@@ -60,7 +80,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver14/src/drift.py",
     "src/adaptation.py": "variants/lora_ver14/src/adaptation.py"
@@ -75,7 +95,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver13/src/drift.py",
     "src/adaptation.py": "variants/lora_ver13/src/adaptation.py"
@@ -90,7 +110,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver12/src/drift.py",
     "src/adaptation.py": "variants/lora_ver12/src/adaptation.py"
@@ -105,7 +125,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver11/src/drift.py",
     "src/adaptation.py": "variants/lora_ver11/src/adaptation.py"
@@ -120,7 +140,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver10/src/drift.py",
     "src/adaptation.py": "variants/lora_ver10/src/adaptation.py"
@@ -135,7 +155,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver15/src/signals.py",
     "src/drift.py": "variants/lora_ver9/src/drift.py",
     "src/adaptation.py": "variants/lora_ver9/src/adaptation.py"
@@ -149,7 +169,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lab60_guarded/src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver8/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lab60_guarded/src/signals.py",
     "src/drift.py": "variants/lab60_guarded/src/drift.py"
   },
@@ -163,7 +183,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "variants/lab60_risk/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lab60_risk/src/signals.py",
     "src/drift.py": "variants/lab60_bgas/src/drift.py"
   },
@@ -177,7 +197,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "variants/lab60_risk/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lab60_risk/src/signals.py",
     "src/drift.py": "variants/lab60_brisk/src/drift.py"
   },
@@ -191,7 +211,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "variants/lab60_risk/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lab60_risk/src/signals.py",
     "src/drift.py": "variants/lab60_risk/src/drift.py"
   },
@@ -205,7 +225,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "variants/lab60_risk/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lab60_risk/src/signals.py",
     "src/drift.py": "variants/lab60_gas/src/drift.py"
   },
@@ -218,7 +238,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver8/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver8/src/signals.py",
     "src/drift.py": "variants/lab60_f50/src/drift.py"
   },
@@ -231,7 +251,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver15/src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver8/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver8/src/signals.py",
     "src/drift.py": "variants/lora_ver8/src/drift.py"
   },
@@ -244,7 +264,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver7/src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver8/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver8/src/signals.py",
     "src/drift.py": "variants/lora_ver7/src/drift.py"
   },
@@ -257,7 +277,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver7/src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver8/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver6/src/signals.py",
     "src/drift.py": "variants/lora_ver6/src/drift.py"
   },
@@ -270,7 +290,7 @@
     "src/baselines/__init__.py": "src/baselines/__init__.py",
     "src/baselines/data.py": "variants/lora_ver5/src/baselines/data.py",
     "src/baselines/model.py": "variants/lora_ver5/src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/baselines/predict.py": "variants/lora_ver17/src/baselines/predict.py",
     "src/signals.py": "variants/lora_ver5/src/signals.py"
   },
   "lora_ver4": {
