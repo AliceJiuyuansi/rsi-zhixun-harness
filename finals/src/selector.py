@@ -202,7 +202,9 @@ def compact_policy(obs, methods):
             system += "提高F1。" if task == "A" else "降低RMSE。"
             payload["val"] = round(obs["val"], 3)
             if task == "A":
-                payload["recall"] = [round(x, 2) for x in obs["recall"]]
+                # A partial validation release can omit a class. Retain its
+                # position and distinguish no support from zero correct predictions.
+                payload["recall"] = [None if x is None else round(x, 2) for x in obs["recall"]]
             methods = {k: (next(iter(v.values())) if v else None) for k, v in methods.items()}
     payload["choices"] = methods
     if obs.get("word"):

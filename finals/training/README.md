@@ -1,5 +1,68 @@
 # 训练和实验记录
 
+## lora_ver17
+
+使用 Python 3.11、NumPy 1.26.4 和现场赛 SDK 1.0.10。以下命令从仓库根目录运行。DATA 为 v4 三个公开包解压目录，CHECKPOINTS 为按官方命令生成的 CPU 初始模型目录，LOG 指向新的私有目录。先检查全部版本的摘要和 v4 输入输出，再用同一组训练设备及种子对比 C。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG/eval"
+python finals/package.py all
+(cd finals/dist && sha256sum --check ../SHA256SUMS)
+python finals/test_v17.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+for v in 16 17; do
+  run_engine_pair() {
+    python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched "$@"
+  }
+  run_engine_pair --stress 20 > "$LOG/eval/$v-primary.jsonl"
+  run_engine_pair --stress 20 --alternate --seed-base 32027 > "$LOG/eval/$v-confirm.jsonl"
+  run_engine_pair --stress 8 --irregular --seed-base 72413 > "$LOG/eval/$v-irregular.jsonl"
+  run_engine_pair --stress 10 --alternate --seed-base 108037 --final-audit > "$LOG/eval/$v-retention.jsonl"
+  python finals/training/bench_cache_v16.py "$DATA" "$CHECKPOINTS" "$v" > "$LOG/cache-$v.jsonl"
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/control$v" --version "v$v" --policy fixed
+done
+python finals/training/compare_v17.py "$LOG/eval" primary confirm irregular retention > "$LOG/paired.json"
+python finals/training/bench_a_v17.py "$DATA" "$LOG/partial17-fixed" 17 --partial
+python finals/training/panel_v14.py "$DATA" "$LOG/panel" --v17
+python finals/training/risk_v16.py "$LOG/panel" "$LOG/risk"
+```
+
+复现原始训练摘要时，另建工作树检出 5ed9bc54d6d8651528e976c58017ffeaa10d9e23，在其中构建 ZIP、生成 panel 和 risk、训练、登记、运行 compare 和 old-direct 旧权重对照。其余对照和报告在发布提交下执行。两个工作树共用绝对路径 LOG。发布版增加 A 缺类保护，报告脚本会用发布版重建全部训练面板提示并逐条校验。partial17-fixed 用 60% 的 A 起点覆盖缺类场景，正常对照用 80% 起点。
+
+下列命令会产生实际 PyTRiO 用量。PT 指向已登录的 Python 环境，TOK 指向 Qwen3.5-4B 分词器。为新训练使用尚未占用的 NAME。发布实验为 lv17-abc-guard-r16-e2-s1017。VER16_WEIGHTS 指向旧模型的私有 weights.json。
+
+```sh
+"$PT" -B finals/training/sampler.py train "$LOG/risk" "$TOK" "$LOG" "$NAME" \
+  --rank 16 --lr .0001 --epochs 2 --seed 1017 --batch 60 --execute
+"$PT" -B finals/record_sampler.py "$LOG/$NAME" "$LOG/samplers" "$NAME"
+"$PT" -B finals/training/sampler.py compare "$LOG/risk" "$TOK" "$LOG" "$NAME" --execute
+weights="$LOG/$NAME/weights.json"
+run_live_pair() {
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/$1" --version v17 --policy live \
+    --weights "$2" --python "$PT" --tokenizer "$TOK" --execute
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/$1-sparse" --version v17 --policy live \
+    --weights "$2" --python "$PT" --tokenizer "$TOK" --execute --sparse
+  python finals/training/audit_v15.py --v17 "$2" "$LOG/$1" "$LOG/$1-sparse" \
+    "$LOG/$1-trace.csv" > "$LOG/$1-sdk.json"
+}
+run_live_pair guard "$weights"
+run_live_pair old-direct "$VER16_WEIGHTS"
+for v in 16 17; do
+  w="$weights"
+  if [ "$v" = 16 ]; then w="$VER16_WEIGHTS"; fi
+  python finals/training/bench_a_v17.py "$DATA" "$LOG/a-$v" "$v" --weights "$w" \
+    --tokenizer "$TOK" --python "$PT" --execute
+done
+python finals/training/probe_v17.py "$DATA" "$CHECKPOINTS" "$LOG/initial" \
+  --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+# PREVIOUS 指向 ver16 自有风险权重逐轮直连的 22 轮目录 risk-direct
+python finals/training/report_v17.py "$LOG" "$NAME" "$PREVIOUS" "$VER16_WEIGHTS" > "$LOG/scorecard.json"
+```
+
+训练面板仅从各任务 train.jsonl 抽取样本。每轮实际决策仍需请求模型。调用原文、权重 URI、原始回执、数据和逐轮记录保存在私有工作区。主对照从四台设备依次留出一台。复验改变起始位置和采样种子，设备本身保持不变。最终模型回看覆盖已释放的数据，应与先预测后释放的逐段结果分开解释。
+
 ## lora_ver16
 
 沿用下方环境约定。LOG 使用新的私有目录，DATA 指向现场赛 v4 的 A、B、C。CHECKPOINTS 指向 CPU 从零生成的起点目录，含 `fit-A/checkpoint.npz` 等。运行前使用对应的 SDK 1.0.10 与 NumPy 1.26.4。

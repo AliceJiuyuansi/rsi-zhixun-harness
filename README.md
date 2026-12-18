@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver16**。C 在高寿命区校准温度读数，并根据新释放的训练数据做局部修正。A 复用已解码的特征。见[配对回放与局限](finals/records/lora_ver16.md)、[对应微调记录](finals/records/lv16-abc-risk-r16-e2-s917.md)和[上一版](finals/records/lora_ver15.md)。下方早期比赛资料和环境不适用于现场赛。
+当前版本为 **lora_ver17**。C 在首个局部更新前检查气路信号，控制高寿命外推。后续更新沿用 ver16 的分批校正。参见[版本实验](finals/records/lora_ver17.md)、[微调记录](finals/records/lv17-abc-guard-r16-e2-s1017.md)和[上一版](finals/records/lora_ver16.md)。下方早期比赛资料和环境不适用于现场赛。
 
 ## 前期比赛记录
 

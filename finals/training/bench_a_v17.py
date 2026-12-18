@@ -30,10 +30,13 @@ def run(args, temp, proc):
     source = args.data/"A"
     train, val = [temp/(k+".jsonl") for k in ("train", "validation")]
     files = {p:(source/"public"/p.name).read_bytes().splitlines(keepends=True) for p in (train, val)}
-    expected = json.loads(Path(args.weights).read_bytes())["uri"]
+    expected = json.loads(Path(args.weights).read_bytes())["uri"] if proc else None
     (args.output/"zip.sha256").write_text(digest)
 
     def choose(frame):
+        if proc is None:
+            options = json.loads(frame["messages"][-1]["content"])["choices"]
+            return "balanced" if "balanced" in options else "hold"
         print(json.dumps([frame["messages"]]), file=proc.stdin, flush=True)
         item = json.loads(proc.stdout.readline())
         assert item["messages"] == frame["messages"] and item["model"] == expected
@@ -69,11 +72,13 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("version", choices=("16","17"))
     for name in ("weights", "tokenizer", "python"):
-        parser.add_argument("--"+name, required=True)
+        parser.add_argument("--"+name)
     parser.add_argument("--partial", action="store_true", help="start at 60%, including a missing class")
-    parser.add_argument("--execute", action="store_true", required=True, help="enable paid calls")
+    parser.add_argument("--execute", action="store_true", help="enable paid calls")
     args = parser.parse_args()
-    args.policy = "live"
+    args.policy = "live" if args.execute else "fixed"
+    if args.execute and not args.weights:
+        parser.error("live comparison needs --weights")
     args.output.mkdir(parents=True, exist_ok=False)
     with service(args) as proc, TemporaryDirectory() as tmp:
         run(args, Path(tmp), proc)

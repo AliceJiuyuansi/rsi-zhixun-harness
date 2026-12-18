@@ -66,6 +66,13 @@ class Guard(unittest.TestCase):
             self.assertEqual(calls[0]["observation"]["choices"], ["fusion","hold"])
             self.assertEqual(calls[0]["raw"], raw)
 
+    def test_unobserved_class(self):
+        obs = dict(task="A", signal="init", val=.8, compact=True, word=True,
+                   recall=[1., 0., None, .5551], choices={"A0": {"ridge":10.}, "A8": None})
+        payload = json.loads(selector.transfer_messages(obs)[-1]["content"])
+        self.assertEqual(payload["recall"], [1., 0., None, .56])
+        self.assertEqual(payload["choices"], ["balanced", "hold"])
+
     def test_cache_and_malformed_row(self):
         with tempfile.TemporaryDirectory() as tmp:
             p, cache = Path(tmp)/"a", Path(tmp)/"cache.npz"
