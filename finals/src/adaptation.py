@@ -151,6 +151,12 @@ def cold_consensus(head, p, signature, thermal, initial):
 
 
 def predict(task, head, projection):
+    if task == "C" and projection.shape[1] == 4:
+        # Only the unadapted readout uses the robust cold estimate. Recursive
+        # evaluations in the fitted bank retain the original window baseline.
+        if not head.get("bank"):
+            return projection[:, 3].copy()
+        projection = projection[:, :3]
     raw, signature = projection[:, :2].T
     p = reference(head, raw)
     if task == "C" and "healthy_q98" in head and not head.get("bank"):

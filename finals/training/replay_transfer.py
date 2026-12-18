@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v16": {"B":"A2", "C":"A7"},
+POLICIES = {"v17": {"B":"A2", "C":"A7"},
+            "v16": {"B":"A2", "C":"A7"},
             "v15": {"B":"A2", "C":"A7"},
             "v14": {"B": "A2", "C": "A7"},
             "v13": {"B": "A2", "C": "A7"},
@@ -39,7 +40,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -70,7 +71,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
             assert len(host.queries) == 1 and len(host.candidates) <= 1 and rec["state_saved"]
             append(output/"rounds.jsonl", rec)
         model = Model.load(host.parent)
-        test = read_dataset(val, "classification", model.meta["classes"], extend=True)
+        test = read_dataset(val, "classification", model.meta["classes"], extend="signal_v5" in model.meta)
         append(output/"scores.jsonl", dict(task="A", stage=1, n=len(test["y"]), **metrics(model, test)))
     tasks = [("C", 63)] if sparse else [("C", 63), ("B", tail)]
     for task, size in tasks:
@@ -92,14 +93,15 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
-                if task == "C" and obs["signal"] == "update":
+                obs.setdefault("signal", "hold")
+                if task == "C" and obs.get("signal") == "update":
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16") and "hold" in menu:
+                if policy in ("v15", "v16", "v17") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))
@@ -111,6 +113,9 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
                 with train.open("ab") as ft, val.open("ab") as fv:
                     for pos, row in enumerate(last):
                         (fv if pos % 5 == 0 else ft).write(holdout[row])
+            # Initial holds have no frozen projection to match against.
+            # Check both states explicitly, including delayed first fits.
+            anchored = "signal_v5" in Model.load(host.parent).meta
             for retry in range(2):
                 start = time.process_time()
                 rec = host.step(callback or choose)["configuration"]
@@ -119,18 +124,20 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
                 assert rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold",
                                           "active_hold", "forward_hold", "invalid_hold"}
                 if index and not retry and policy != "v5":
-                    assert rec["new_train"] == len(last)-len(last[::5])
-                    assert rec["new_validation"] == len(last[::5])
+                    assert rec["new_train"] == (len(last)-len(last[::5]) if anchored else 0)
+                    assert rec["new_validation"] == (len(last[::5]) if anchored else 0)
                 state = sum(f.stat().st_size for f in host.state.rglob("*") if f.is_file())
                 append(output/"rounds.jsonl", dict(rec, state_bytes=state, cpu=cpu))
             future = work/"next.jsonl"
             future.write_bytes(b"".join(holdout[i] for i in block))
-            result = metrics(Model.load(host.parent), read_dataset(future, "regression", [], extend=True))
+            selected = Model.load(host.parent)
+            result = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
             append(output/"scores.jsonl", dict(task=task, stage=index+1, n=len(block), **result))
             print(task, index+1, result)
         if callback is not None:
             future.write_bytes(b"".join(holdout))
-            final = metrics(Model.load(host.parent), read_dataset(future, "regression", [], extend=True))
+            selected = Model.load(host.parent)
+            final = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
             append(output/"last.jsonl", dict(task=task, n=len(holdout), **final))
 
 

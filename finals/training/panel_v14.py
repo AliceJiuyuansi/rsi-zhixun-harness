@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def emit(obs, ident, split, before, effective, details, anchor=None):
     if args.v16:
         obs = dict(obs, compact=True, voluntary=True)
+        if args.v17:
+            obs["word"] = True
         obs["choices"].setdefault("A8", None)
         effective.setdefault("A8", before)
     obs = selector.small(obs)
@@ -227,6 +229,9 @@ def select():
     groups = defaultdict(list)
     for r in samples:
         obs = r["obs"]
+        if args.v17 and obs["signal"] == "hold":
+            rows.append(r)
+            continue
         group = "retry" if "failed" in obs else "update" if obs["signal"] == "update" else "start"
         if (args.forward or args.v16) and r["split"] == "train" and group == "start":
             # Prevent a weak initial classifier or readout on a very short prefix
@@ -271,14 +276,16 @@ if __name__ == "__main__":
     parser.add_argument("--v16", action="store_true", help="compact selector and v16 acceptance")
     parser.add_argument("--forward", action="store_true", help="include disjoint forward B histories")
     parser.add_argument("--horizon", action="store_true", help="two-block C labels, reuse guard A/B")
+    parser.add_argument("--v17", action="store_true", help="single method response and C cold guard")
     args = parser.parse_args()
+    args.v16 = args.v16 or args.v17
     if args.v16 and (args.forward or args.horizon):
         parser.error("use --v16 by itself")
     if args.horizon:
         args.forward = True
     dest = args.output
     dest.mkdir(parents=True, exist_ok=False, mode=0o700)
-    archive = ROOT/"dist"/("lora_ver16.zip" if args.v16 else "lora_ver14.zip")
+    archive = ROOT/"dist"/("lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("archive mismatch")
@@ -293,6 +300,9 @@ if __name__ == "__main__":
         from evidence import TrainingSplit
         for task in ("C" if args.horizon else "CBA"):
             panel(task, Path(tmp))
+            if args.v17:
+                emit(dict(task=task, signal="hold", choices={"A8": None}),
+                     task+"-no-change", "train", 0., {"A8": 0.}, {})
     rows = select()
     meta = dest/"meta.json"
     meta.write_text(json.dumps(rows, ensure_ascii=False, allow_nan=False))

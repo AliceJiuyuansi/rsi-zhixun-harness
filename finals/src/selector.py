@@ -168,6 +168,14 @@ def names(obs):
     return mapping
 
 
+def parse_method(raw, mapping):
+    # The short protocol accepts only exact menu entries. Older JSON
+    # replies go through the same strict whitelist and duplicate-key checks.
+    if isinstance(raw, str) and len(raw) <= 160 and raw.strip() in mapping:
+        return raw.strip(), None
+    return parse(raw, mapping)
+
+
 def compact_policy(obs, methods):
     """Keep the action space, current evidence and retry deltas in a small request."""
     task, kind = obs["task"], obs["signal"]
@@ -197,6 +205,15 @@ def compact_policy(obs, methods):
                 payload["recall"] = [round(x, 2) for x in obs["recall"]]
             methods = {k: (next(iter(v.values())) if v else None) for k, v in methods.items()}
     payload["choices"] = methods
+    if obs.get("word"):
+        # The SDK still receives a real choice each round, including hold.
+        if kind == "hold":
+            payload = {"task": task, "choices": ["hold"]}
+        else:
+            payload["choices"] = list(methods)
+            if task == "A":
+                payload["signal"] = "init"
+        system = "只输出候选名" if kind != "update" else "降低后续误差。只输出候选名"
     return [dict(role="system", content=system), dict(role="user", content=dump(payload))]
 
 
@@ -269,7 +286,7 @@ def choose(rnd, obs, calls):
     if "signal" in obs:
         named = names(obs)
         mapping = {named[k]: k for k in obs["choices"]}
-    label, why = parse(raw, mapping)
+    label, why = (parse_method if obs.get("word") else parse)(raw, mapping)
     choice = mapping[label] if not why else next(iter(obs["choices"]))
     if why and obs.get("voluntary") and "A8" in obs["choices"]:
         choice = "A8"

@@ -53,7 +53,7 @@ def run(args):
             obs = json.loads(messages[-1]["content"])
             options = obs["choices"]
             action = {"A":"balanced", "B":"forward", "C":"fusion"}[obs["task"]]
-            if obs["signal"] == "update":
+            if obs.get("signal") == "update":
                 action = "track" if obs["task"] == "B" else "envelope"
                 if args.policy == "probe" and obs["task"] == "C":
                     action = "blend"
@@ -95,7 +95,7 @@ def run(args):
 if __name__ == "__main__":
     os.umask(0o077)
     cli = argparse.ArgumentParser()
-    cli.add_argument("--version", choices=["v15", "v16"], default="v15")
+    cli.add_argument("--version", choices=["v15", "v16", "v17"], default="v15")
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--sparse", action="store_true")

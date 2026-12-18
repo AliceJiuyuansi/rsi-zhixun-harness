@@ -50,6 +50,6 @@ if __name__ == "__main__":
     cli = ArgumentParser()
     cli.add_argument("data", type=Path)
     cli.add_argument("checkpoints", type=Path)
-    cli.add_argument("version", choices=["15","16"])
+    cli.add_argument("version", choices=["15","16","17"])
     with TemporaryDirectory() as temp:
         run(cli.parse_args(), Path(temp))

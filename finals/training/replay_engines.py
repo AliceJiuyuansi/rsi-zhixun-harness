@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None, seed_base=None, irregular=False):
+def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None, seed_base=None, irregular=False, final_audit=False):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -139,7 +139,16 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                     if decision["passed"]:
                         active = trial
                         adopted.append(stage+1)
-                yield dict(fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted,
+                extra = {}
+                if final_audit:
+                    # Diagnostic only. Prior released rows may also have been used for
+                    # updates. This measures retention, not an independent test error.
+                    errors = active.predict(original["x"][rows]) - y[rows]
+                    extra["retrospective"] = float(np.sqrt(np.mean(errors**2)))
+                    untouched = np.array_split(rows, 5)[-1]
+                    np.testing.assert_allclose(np.sqrt(np.mean(errors[-len(untouched):]**2)), scores[-1],
+                                               rtol=1.e-8, atol=1.e-8)
+                yield dict(**extra, fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted,
                            skip=skip, update=chosen, bias=bias, rates=rates, alternatives=alternatives, strategy=strategy, gates=gates)
 
 
@@ -147,7 +156,8 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16", "lora_ver17"])
+    parser.add_argument("--final-audit", action="store_true", help="also audit the selected final model on the full replay")
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
@@ -162,7 +172,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.alternate and not args.matched:
         parser.error("alternate requires matched mode")
-    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16"):
+    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16", "lora_ver17"):
         parser.error("matched mode requires ver12 or newer")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -172,7 +182,7 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update, seed_base=args.seed_base, irregular=args.irregular):
+        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update, seed_base=args.seed_base, irregular=args.irregular, final_audit=args.final_audit):
             if args.irregular:
                 result["irregular"] = True
             print(json.dumps(dict(result, sha256=digest, seed_base=args.seed_base), allow_nan=False))

@@ -158,7 +158,7 @@ class Session:
         if list(opts) == ["A8"]:
             obs = dict(task=obs["task"], signal="hold", round=obs["round"],
                        val=round(self.before, 5), choices=opts)
-        obs = sel.small(dict(obs, compact=True))
+        obs = sel.small(dict(obs, compact=True, word=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
         choice, why = sel.choose(self.rnd, obs, self.calls)
@@ -253,6 +253,9 @@ class Session:
                     result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
                     result["steps"] += result["inverse_steps"] + 1  # support SVD
                     result["update_kind"] = "thermal_gas_consensus"
+                    if child.meta["signal_v5"].get("guard"):
+                        result["cold_start"] = "bounded_gas_contrast"
+                        result["steps"] += 1  # joint conditional projection
                     transfer = child.meta["signal_v5"].get("transfer_bias")
                     if transfer:
                         result.update(update_kind="thermal_gas_transfer", folds=transfer["folds"])

@@ -163,17 +163,20 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         except (OSError, KeyError, ValueError, EOFError):
             old = {}
     hits = 0
-    lines = raw.split(b"\n") if projected else raw.decode("utf-8").splitlines()
+    # Hash exact bytes before decoding. For an unchanged cached row, parse
+    # only the metadata around the large, already validated waveform.
+    lines = raw.split(b"\n")
     for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        if projected:
+        if projected or cache is not None:
             line = line.rstrip(b"\r")
-            keys.append(hashlib.sha256(line).digest()[:16])
+            digest = hashlib.sha256(line)
+            keys.append(digest.digest()[:16] if projected else digest.hexdigest())
             if keys[-1] in old:
                 # The exact row was validated on a previous pass. Elide only
                 # the base64 payload, still reading the actual ID and target.
-                for marker in (b'"ims_i16le_planes":"', b'"flight_f64le":"'):
+                for marker in (b'"cwru_f64le":"', b'"ims_i16le_planes":"', b'"flight_f64le":"'):
                     pos = line.find(marker, 0, 512)
                     if pos < 0:
                         continue
@@ -188,8 +191,6 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         identity = row["id"]
         if not isinstance(identity, str) or not identity or identity in seen:
             raise ValueError(f"line {number}: sample IDs must be nonempty and unique")
-        if not projected and cache is not None:
-            keys.append(hashlib.sha256(line.encode()).hexdigest())
         if keys and keys[-1] in old:
             current_paths, values = paths, old[keys[-1]]
             hits += 1

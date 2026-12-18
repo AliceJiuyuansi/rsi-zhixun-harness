@@ -9,7 +9,7 @@ from pathlib import Path
 def build(source, out):
     audit = json.loads((source/"audit.json").read_bytes())
     raw = (source/"meta.json").read_bytes()
-    assert audit["policy"] == "lora_ver16" and sha256(raw).hexdigest() == audit["sha256"]
+    assert audit["policy"] in ("lora_ver16", "lora_ver17") and sha256(raw).hexdigest() == audit["sha256"]
     initial = json.loads(raw)
     rows = [r for r in initial if r["split"] == "dev" or r["obs"]["signal"] != "update"]
     candidates = []

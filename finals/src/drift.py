@@ -136,6 +136,8 @@ def _fit(parent, train, spec, half=None):
         head.update(plateau=True, consensus=True, revision=14, gradual=True, signed=True)
         head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
+        from cold_start import fit_guard
+        head["guard"] = fit_guard(head, train)
         bias = adaptation.fit_transfer(z, x[:, 46:], y, head)
         if bias is not None:
             head["transfer_bias"] = bias
@@ -193,7 +195,12 @@ def project(model, x):
                         cold = cold.clip(0, head["max_rul"])
                     if head.get("plateau"):
                         from wear import plateau
-                        cold = plateau(head, x[:, 46:], z, out, signature, cold)
+                        window = plateau(head, x[:, 46:], z, out, signature, cold)
+                        if head.get("guard"):
+                            from cold_start import protect
+                            guarded = protect(head, x[:, 46:], z, out, signature, cold, window)
+                            return np.column_stack((out, signature, window, guarded))
+                        cold = window
                     return np.column_stack((out, signature, cold))
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
@@ -257,7 +264,9 @@ def splits(model, data, state):
         stats = dict(gram=np.zeros((26, 26)), rhs=np.zeros((26, 2)))
     def load(name, path, fit_stats=None):
         file = state / (name+"-projection.npz")
-        old, prior, digest = _lookup(file, anchor, 3 if meta.get("signal_v5", {}).get("consensus") else 2)
+        head = meta.get("signal_v5", {})
+        width = 4 if head.get("guard") else 3 if head.get("consensus") else 2
+        old, prior, digest = _lookup(file, anchor, width)
         projection = dict(lookup=old, model=model if anchor else None)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
         keys = projection["keys"]

@@ -55,8 +55,9 @@ if __name__ == "__main__":
     for key in ("weights", "dense", "sparse", "private_csv"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--v16", action="store_true")
+    parser.add_argument("--v17", action="store_true")
     args = parser.parse_args()
-    policy = "lora_ver16" if args.v16 else "lora_ver15"
+    policy = "lora_ver17" if args.v17 else "lora_ver16" if args.v16 else "lora_ver15"
     uri = json.loads(args.weights.read_bytes())["uri"]
     dense, a = inspect(args.dense, uri, False, policy)
     sparse, b = inspect(args.sparse, uri, True, policy)
