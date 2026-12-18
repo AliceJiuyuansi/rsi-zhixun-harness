@@ -13,7 +13,7 @@ def control(folder, tokenizer, name):
     tok = s.Tokenizer.from_file(str(tokenizer/"tokenizer.json"))
     template = s.SandboxedEnvironment().from_string(s.read(tokenizer/"tokenizer_config.json")["chat_template"])
     audit = s.read(folder/"risk/audit.json")
-    assert audit["policy"] == "lora_ver19" and audit["sha256"] == s.digest(folder/"risk/meta.json")
+    assert audit["policy"] in ("lora_ver19", "lora_ver20") and audit["sha256"] == s.digest(folder/"risk/meta.json")
     rows = [r for r in s.read(folder/"risk/meta.json") if r["split"] == "dev"]
     assert set(r["id"] for r in rows).isdisjoint(s.read(folder/name/"config.json")["ids"])
     path = folder/"instructed.jsonl"

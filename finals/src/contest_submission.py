@@ -25,15 +25,22 @@ def load(path):
     return Model.load(path)
 
 
+@lru_cache(maxsize=2)
+def _artifact(directory, name):
+    # Check containment once per immutable checkpoint. Cache no query data.
+    root = Path(directory).resolve()
+    path = (root / name).resolve()
+    path.relative_to(root)
+    return load(path)
+
+
 def predict(sample, model_dir):
-    root = Path(model_dir).resolve()
+    root = Path(model_dir).absolute()
     paths = (sample.context or {}).get("artifact", {}).get("checkpoint_paths")
     if not paths:
         paths = [str(p.relative_to(root)) for p in root.rglob("*.npz")]
     (name,) = [p for p in paths if p.endswith(".npz")]
-    path = (root / name).resolve()
-    path.relative_to(root)
-    out = infer(load(path), sample.inputs)["outputs"]
+    out = infer(_artifact(root, name), sample.inputs)["outputs"]
     if sample.task == "classification":
         # Match NumPy's first argmax when probabilities are exactly tied.
         winner = max(out, key=lambda item: item["score"])
@@ -247,6 +254,10 @@ class Session:
                         local = child.meta["signal_v5"]["bank"][-1]
                         if local.get("mode") == "window":
                             result.update(update_kind="window", correction=local.copy())
+                            if "velocity" in child.meta["signal_v5"]:
+                                result["velocity"] = child.meta["signal_v5"]["velocity"]
+                            if "glide" in child.meta["signal_v5"]:
+                                result["glide"] = child.meta["signal_v5"]["glide"]
                             if child.meta["signal_v5"].get("bridge"):
                                 result["bridge"] = child.meta["signal_v5"]["bridge"]
                                 result["steps"] += 1

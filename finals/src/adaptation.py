@@ -55,6 +55,10 @@ def summary(head, train):
 
 
 def calibrate(task, head, train, spec):
+    # Drop both readouts before any fitting, including a switch to blend/pace.
+    head.pop("bridge", None)
+    head.pop("glide", None)
+    head.pop("velocity", None)
     stats = summary(head, train)
     engine = task == "C"
     power = spec["strength"]
@@ -69,8 +73,11 @@ def calibrate(task, head, train, spec):
         envelope = spec["method"] in ("envelope", "window", "glide") and stats["count"] >= 4
         if envelope and head.get("plateau"):
             from wear import window
-            head.pop("bridge", None)
+            previous = (head.get("bank") or [None])[-1]
             if window(head, train, stats, power):
+                if previous and head.get("fleet") and spec["method"] == "envelope":
+                    from kinetics import transport
+                    transport(head, train, previous)
                 if spec["method"] == "glide":
                     import routing
                     routing.calibrate(head, train)
@@ -169,11 +176,14 @@ def predict(task, head, projection):
         if head.get("fleet"):
             import fleet
             original = predict(task, head, projection[:, :3])
-            if "glide" in head["bank"][-1]:
+            if "glide" in head:
                 import routing
-                original = routing.glide(head["bank"][-1], projection, original)
+                original = routing.glide(dict(head["bank"][-1], glide=head["glide"]), projection, original)
             elif head.get("bridge") and len(head["bank"]) == 1:
                 original = fleet.adjust(head, projection, original)
+            elif head.get("velocity"):
+                from kinetics import advance
+                original = advance(head, projection, original).clip(0., head["max_rul"])
             return fleet.retain(head, projection, original)
         projection = projection[:, :3]
     raw, signature = projection[:, :2].T

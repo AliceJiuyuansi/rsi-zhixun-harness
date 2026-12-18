@@ -32,7 +32,8 @@ def emit(obs, ident, split, before, effective, details, anchor=None):
     best = min(effective.values())
     key = min(effective, key=effective.get)
     # Stable tie breaking. Prefer proven settings when effectively equivalent.
-    if anchor in effective and effective[anchor] <= best*1.015 + 1.e-8:
+    tolerance = 1.05 if args.v20 and obs["task"] == "C" and obs["signal"] == "init" else 1.015
+    if anchor in effective and effective[anchor] <= best*tolerance + 1.e-8:
         key = anchor
     elif "A8" in effective and effective["A8"] <= best*1.01 + 1.e-8:
         key = "A8"
@@ -139,7 +140,14 @@ def panel(task, tmp):
 
             def loss(candidate):
                 diff = drift.corrected(candidate.meta, features[future])-y[indices[future]]
-                return float(np.sqrt(np.mean(diff**2)))
+                mse = np.mean(diff**2)
+                if args.v20 and task == "C" and j+3 <= len(indices)//size:
+                    # An unrefreshed candidate can live through a missed release.
+                    # Never pass the next two training windows into fit or review.
+                    later = future+size
+                    err = drift.corrected(candidate.meta, features[later])-y[indices[later]]
+                    mse = .65*mse+.35*np.mean(err**2)
+                return float(np.sqrt(mse))
             cost = loss(parent)
             effective, details, trials = {}, {}, {}
             for k, spec in opts.items():
@@ -294,7 +302,9 @@ if __name__ == "__main__":
     parser.add_argument("--v17", action="store_true", help="single method response and C cold guard")
     parser.add_argument("--v18", action="store_true")
     parser.add_argument("--v19", action="store_true")
+    parser.add_argument("--v20", action="store_true")
     args = parser.parse_args()
+    args.v19 = args.v19 or args.v20
     args.v18 = args.v18 or args.v19
     args.v17 = args.v17 or args.v18
     args.v16 = args.v16 or args.v17
@@ -304,7 +314,7 @@ if __name__ == "__main__":
         args.forward = True
     dest = args.output
     dest.mkdir(parents=True, exist_ok=False, mode=0o700)
-    archive = ROOT/"dist"/("lora_ver19.zip" if args.v19 else "lora_ver18.zip" if args.v18 else "lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
+    archive = ROOT/"dist"/("lora_ver20.zip" if args.v20 else "lora_ver19.zip" if args.v19 else "lora_ver18.zip" if args.v18 else "lora_ver17.zip" if args.v17 else "lora_ver16.zip" if args.v16 else "lora_ver14.zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("archive mismatch")

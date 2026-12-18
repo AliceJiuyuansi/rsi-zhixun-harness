@@ -409,6 +409,51 @@ def select_update(task, parent, child, train, before, val):
             last["gain"] = gain
         after = measure(child, val)
         review = forward_review(task, parent, child, train, before, after)
+        if task == "C" and any("bridge" in m.meta["signal_v5"] or "glide" in m.meta["signal_v5"]
+                               or "velocity" in m.meta["signal_v5"]
+                               for m in (parent, child)):
+            cross_review(parent, child, train, before, after, val, review)
         if review["passed"]:
             break
     return after, review
+
+
+def _persistent(model):
+    from copy import copy
+    view = copy(model)
+    head = dict(model.meta["signal_v5"])
+    head.pop("bridge", None)
+    head.pop("glide", None)
+    head.pop("velocity", None)
+    view.meta = dict(model.meta, signal_v5=head)
+    return view
+
+
+def cross_review(parent, child, train, before, after, val, review):
+    """Evaluate deployment and carry-over separately on the same validation rows."""
+    old, new = _persistent(parent), _persistent(child)
+    a, b = measure(old, val), measure(new, val)
+    carry = forward_review("C", old, new, train, a, b)
+    # Temporary relief must not buy a persistent regression. Conversely,
+    # expiry alone may fail the fresh gate against a transiently strong parent.
+    # Bound the actual historical, worst and total changes even on recovery.
+    safe = (after["rmse"] <= 1.08*before["rmse"]
+            and after["worst_loss"] <= 1.10*before["worst_loss"]
+            and after.get("historic_rmse", 0.) <= 1.025*before.get("historic_rmse", 0.))
+    recovering = (safe and not review["risk"] and carry["passed"]
+                  and carry["n"] >= 4 and max(carry["cost"]) <= 0
+                  and b["rmse"] <= a["rmse"])
+    stable = (carry["passed"] or (not carry["risk"] and b["rmse"] <= 1.04*a["rmse"]
+              and b["worst_loss"] <= 1.08*a["worst_loss"]
+              and b.get("historic_rmse", 0.) <= 1.025*a.get("historic_rmse", 0.)))
+    ok = bool((review["passed"] and stable) or recovering)
+    if "velocity" in child.meta["signal_v5"]:
+        # A forward readout can disagree with the last release. Require a
+        # full pass without it, and cap drift with it. The host still
+        # re-scores the deployed child on the complete validation split.
+        ok = bool(carry["passed"] and after["rmse"] <= 1.20*before["rmse"]
+                  and after["worst_loss"] <= 1.40*before["worst_loss"])
+    review.update(deployed=review["passed"], carry=carry["reason"],
+                  raw_validation=review["validation"], validation=review["validation"] or ok,
+                  persistent_rmse=[a["rmse"], b["rmse"]], passed=ok,
+                  reason="pass" if ok else "carry_risk" if not stable else review["reason"])

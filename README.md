@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver19**。C 按飞行时序识别退化倾向，再选择局部专家。参见[版本实验](finals/records/lora_ver19.md)、[微调记录](finals/records/lv19-abc-gate-r16-e3-s1219.md)和[上一版](finals/records/lora_ver18.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver20**。C 按单条飞行估计寿命尺度与退化速度，分别核验临时读出和长期模型。参见[版本实验](finals/records/lora_ver20.md)、[微调记录](finals/records/lv20-abc-life-r16-e3-s1220.md)和[上一版](finals/records/lora_ver19.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

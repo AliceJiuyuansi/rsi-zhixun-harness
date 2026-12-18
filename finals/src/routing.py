@@ -53,9 +53,13 @@ def route(head, x, thermal, p, signature, consensus, window):
     target = weight*short+(1.-weight)*long
     result = base+active*(high*.6*(target-base)-3.*ramp(over/8.)*(1.-high))
     below = ramp((spec["lower"]-signature)/spec["scale"]-1.)
+    below = np.maximum(below, .45*ramp(over/10.)*ramp(risk/6.))
     if spec["mode"] == "cautious":
         below = np.maximum(below, ramp(over/10.))
     result -= high*below*np.clip(result-short, 0., 10.)
+    if spec.get("life"):
+        from kinetics import select
+        result = select(spec, result, health, p, consensus, window, signature, risk)
     # Distinct positive thermal divergence: route to the fitted fleet lines.
     if spec["lines"]:
         axis = -.9*z[:, 2]-.1*thermal[:, 0]
@@ -77,7 +81,7 @@ def calibrate(head, train):
     err = train["x"][mask, 2]-train["y"][mask]
     local = head["bank"][-1]
     local["method"] = "glide"
-    local["glide"] = float(ramp(np.median(err)/local["span"])*ramp(4.*np.mean(err > 0.)-3.))
+    head["glide"] = float(ramp(np.median(err)/local["span"])*ramp(4.*np.mean(err > 0.)-3.))
 
 
 def glide(local, projection, original):

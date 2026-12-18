@@ -1,5 +1,69 @@
 # 训练和实验记录
 
+## lora_ver20
+
+以仓库根目录为工作目录。使用下文的 v4 公开数据和官方 CPU 起点。LOG 指向一个新的私有目录。将同一抽样计划的 ver16、17、18、19 输出依次放在 LOG/eval 下。V19、V18、V17、V16 指向已保存历史权重及真实回执的实验目录。缺历史记录时只运行独立实验，不用模拟输出替代。
+
+```bash
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG/eval" "$LOG/controls"
+python finals/package.py all
+(cd finals/dist && sha256sum --check ../SHA256SUMS)
+python finals/test_v20.py
+for arm in full anchor no_speed single_review; do
+  python finals/training/ablate_v20.py "$DATA" "$arm" > "$LOG/$arm.json"
+done
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+run_cohort() {
+  python finals/training/replay_engines.py "$DATA" lora_ver20 --matched --action A7 "$@"
+}
+run_cohort --stress 20 > "$LOG/eval/20-primary.jsonl"
+run_cohort --stress 20 --alternate --seed-base 32027 > "$LOG/eval/20-confirm.jsonl"
+run_cohort --stress 8 --irregular --seed-base 72413 > "$LOG/eval/20-irregular.jsonl"
+run_cohort --stress 10 --alternate --seed-base 108037 --final-audit > "$LOG/eval/20-retention.jsonl"
+mkdir -p "$LOG/cautious"
+for v in 19 20; do
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched --action A5 --stress 20 > "$LOG/cautious/$v.jsonl"
+done
+for v in 20 19 19 20 20 19; do
+  python finals/training/bench_ims.py "$DATA" "$CHECKPOINTS" "$v" >> "$LOG/ims.jsonl"
+done
+# 在支持 taskset 的 Linux 上选择一颗可用核复测
+for v in 19 20 20 19 19 20; do
+  taskset -c "$CORE" python finals/training/bench_ims.py "$DATA" "$CHECKPOINTS" "$v" >> "$LOG/pinned.jsonl"
+  taskset -c "$CORE" python finals/training/bench_ims.py "$DATA" "$CHECKPOINTS" "$v" --entry >> "$LOG/entry.jsonl"
+done
+taskset -c "$CORE" python finals/training/paired_ims_v20.py "$DATA" "$CHECKPOINTS" > "$LOG/entry-paired.json"
+for v in 19 20; do
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/controls/$v-dense" --version "v$v" --policy fixed
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/controls/$v-sparse" --version "v$v" --policy fixed --sparse
+done
+python finals/training/panel_v14.py "$DATA" "$LOG/panel" --v20
+python finals/training/risk_v16.py "$LOG/panel" "$LOG/risk"
+```
+
+后续命令实际调用 PyTRiO。PT 为已经登录的 Python，TOK 为 Qwen3.5-4B 分词器目录，NAME 使用新的唯一编号。本版发布编号为 lv20-abc-life-r16-e3-s1220。
+
+```bash
+"$PT" -B finals/training/sampler.py train "$LOG/risk" "$TOK" "$LOG" "$NAME" --rank 16 --lr .0001 --epochs 3 --seed 1220 --batch 60 --execute
+"$PT" -B finals/record_sampler.py "$LOG/$NAME" "$LOG/samplers" "$NAME"
+weights="$LOG/$NAME/weights.json"
+live_cohort() {
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/$1" --version v20 --policy live --weights "$weights" --python "$PT" --tokenizer "$TOK" --execute "${@:2}"
+}
+live_cohort fleet
+live_cohort fleet-sparse --sparse
+python finals/training/audit_v15.py --v20 "$weights" "$LOG/fleet" "$LOG/fleet-sparse" "$LOG/fleet-trace.csv" > "$LOG/fleet-sdk.json"
+python finals/training/probe_v17.py "$DATA" "$CHECKPOINTS" "$LOG/initial" --version 20 --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+python finals/training/bench_a_v17.py "$DATA" "$LOG/a-20" 20 --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+"$PT" -B finals/training/sampler.py compare "$LOG/risk" "$TOK" "$LOG" "$NAME" --execute
+python finals/training/diagnose_v20.py "$LOG"
+python finals/training/report_v20.py "$LOG" "$NAME" "$V19" "$V18" "$V17" "$V16"
+```
+
+旧权重对照使用相同 v20 包，将 weights 改为 V19 目录中 lv19-abc-gate-r16-e3-s1219 的 weights.json，分别运行 live_cohort previous 和 live_cohort previous-sparse --sparse。所有历史训练复现均使用对应标签检出的训练脚本及提示模板。
+
 ## lora_ver19
 
 以仓库根目录为工作目录。使用下文的 v4 公开数据和官方 CPU 起点。LOG 指向一个新的私有目录。将同一抽样计划的 ver16、17、18 输出依次放在 LOG/eval 下。V18、V17、V16 指向已保存历史权重及真实回执的实验目录。缺历史记录时只运行独立实验，不用模拟输出替代。

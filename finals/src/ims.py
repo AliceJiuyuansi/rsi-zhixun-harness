@@ -25,20 +25,19 @@ def predict(model, inputs):
                                                       for k in ("mean", "scale", "weights")))
     _, mean, scale, weights = arrays
     x -= x.sum()/len(x)
-    rms = math.sqrt(np.square(x).sum()/len(x))
+    rms = math.sqrt(np.einsum("i,i->", x, x)/len(x))
     if rms == 0.:
         raise ValueError("constant vibration signal")
     # Keep the exact same 128 bands, discarding the DC component.
     bins = np.fft.rfft(x)[1:]
-    # Reuse the disposable FFT buffer for the two squared components.
-    np.square(bins.view(np.float64), out=bins.view(np.float64))
-    energy = (bins.real + bins.imag).reshape(128, -1).sum(1)
+    # Reduce real and imaginary parts in one pass, without band temporaries.
+    bands = bins.view(np.float64).reshape(128, -1)
+    energy = np.einsum("ij,ij->i", bands, bands)
     out = float(((np.log(energy + 1.e-12)-mean)/scale) @ weights)+head["bias"]
     x /= rms
     crest = round(float(np.abs(x).max()), 9)
     np.square(x, out=x)
-    np.square(x, out=x)
-    kurtosis = round(float(x.sum())/len(x), 9)
+    kurtosis = round(float(np.einsum("i,i->", x, x))/len(x), 9)
     rms = round(rms, 9)
     a, b, c = head["threshold"]
     severity = max(recent*relative/max(rms, 1.e-9)/a, kurtosis/b, crest/c)

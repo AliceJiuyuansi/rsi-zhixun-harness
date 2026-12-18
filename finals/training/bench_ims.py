@@ -43,12 +43,23 @@ def run(args, folder):
     calibrated = signals.fit(model, t, drift.ADAPT["B"]["A2"])
     for m in (model, calibrated):
         batch = m.predict(check["x"])
-        start = process_time()
-        result = np.array([predict(m, r)["outputs"]["value"] for r in records])
+        if args.entry:
+            from types import SimpleNamespace
+            import contest_submission
+            root = Path(folder)/("updated" if m is calibrated else "initial")
+            root.mkdir()
+            m.save(root/"checkpoint.npz")
+            context = {"artifact": {"checkpoint_paths": ["checkpoint.npz"]}}
+            samples = [SimpleNamespace(task="regression", inputs=r, context=context) for r in records]
+            start = process_time()
+            result = np.array([contest_submission.predict(sample, root)["value"] for sample in samples])
+        else:
+            start = process_time()
+            result = np.array([predict(m, r)["outputs"]["value"] for r in records])
         dt = process_time()-start
         assert np.isfinite(result).all() and (result >= 0.).all()
         np.testing.assert_allclose(result, batch, rtol=1.e-10, atol=1.e-8)
-        print(json.dumps(dict(version=args.version, sha256=digest, load=loading, fit=fitting,
+        print(json.dumps(dict(version=args.version, entry=args.entry, sha256=digest, load=loading, fit=fitting,
                               updated=m is calibrated, n=len(records), single=dt,
                               max_error=float(abs(result-batch).max()),
                               batch_sha256=sha256(batch.tobytes()).hexdigest())), flush=True)
@@ -56,6 +67,7 @@ def run(args, folder):
 
 if __name__ == "__main__":
     parser = ArgumentParser()
+    parser.add_argument("--entry", action="store_true", help="include checkpoint lookup and adapter")
     parser.add_argument("data", type=Path)
     parser.add_argument("checkpoints", type=Path)
     parser.add_argument("version", type=int)

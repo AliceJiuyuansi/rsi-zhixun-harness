@@ -230,7 +230,7 @@ def transfer_messages(obs):
         # The summary remains JSON for audit. A single user message avoids
         # repeating role and schema instructions on every inference.
         task, kind = obs["task"], obs["signal"]
-        body = dict(task=task, choices=list(methods))
+        body = dict(task=task, choices=list(methods), rule="仅输出一个候选名" if kind != "hold" else "仅输出hold")
         if kind != "hold":
             update = kind == "update"
             body["signal"] = "update" if update else "init"

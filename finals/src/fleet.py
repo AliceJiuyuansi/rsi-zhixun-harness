@@ -39,7 +39,9 @@ def fit(head, train, thermal):
     ref = signature[y > 30.]
     q10, q50 = np.quantile(ref, [.1, .5])
     from routing import fit_response
-    return dict(response=fit_response(head, train), mode=head["spec"]["fleet"], lines=lines, contrast=guard,
+    from kinetics import estimate
+    life = estimate(train, groups, -.95*z[:, 2]-.05*thermal[:, 0])
+    return dict(life=life, response=fit_response(head, train), mode=head["spec"]["fleet"], lines=lines, contrast=guard,
                 lower=float(q10), scale=max(.001, float(q50-q10)))
 
 
@@ -52,19 +54,23 @@ def arrival(head, train):
     state = head["bank"][-1]
     if len(y) < 4 or x.shape[1] != 4 or state["level"] < .45*head["max_rul"]:
         return
-    residual = y-x[:, 2]
+    # Positive divergence routes to independent fleet lines. Track the
+    # window derivative there, while recording both observed residuals.
+    deployed = x[:, 3] if state["center"] < .006 else x[:, 2]
+    residual = y-deployed
     # A plateau has nearly constant predicted life despite moving labels.
     # Shrink the measured slope toward a partial response in small cohorts.
     u = y-y.mean()
     ridge = .25*state["span"]**2
-    slope = float(_clip((u @ (x[:, 2]-x[:, 2].mean())+.35*ridge)/(u @ u+ridge)))
+    slope = float(_clip((u @ (deployed-deployed.mean())+.35*ridge)/(u @ u+ridge)))
     # Shrink the range estimate toward a proportional remaining-life prior.
     # A denser release gives more weight to the observed range.
     reliability = len(y)/(len(y)+9.)
     stride = reliability*.72*state["span"]+(1.-reliability)*.22*y.mean()
     target = y.mean()-stride
-    head["bridge"] = dict(target=float(max(0., target)), slope=slope, stride=float(stride),
-                          centre=float(np.median(x[:, 2])), error=float(np.median(residual)),
+    head["bridge"] = dict(deployed_error=float(np.median(y-x[:, 3])),
+                          target=float(max(0., target)), slope=slope, stride=float(stride),
+                          centre=float(np.median(deployed)), error=float(np.median(residual)),
                           consistent=float(_clip(4.*np.mean(residual < 0.)-3.)))
 
 
@@ -72,7 +78,9 @@ def adjust(head, projection, original):
     """Transient readout only. Later windows keep the same recursive baseline."""
     local = head["bank"][-1]
     b = head["bridge"]
-    p, s, cold = projection[:, :3].T
+    p, s, window, cold = projection.T
+    if local["center"] >= .006:
+        cold = window
     near = _clip(2.-abs(s-local["center"])/.022)*_clip(2.-abs(p-local["level"])/20.)
     near *= _clip((p-26.)/16.)*_clip((local["level"]-35.)/15.)
     target = b["target"]
@@ -102,7 +110,7 @@ def evidence(parent, train):
         if x.shape[1] < 4 or not len(x):
             return []
         return [round(float(k), 1) for k in (np.ptp(y), np.ptp(x[:, 2]),
-                np.median(x[:, 3]-x[:, 2]), np.median(y-x[:, 2]))]
+                np.median(x[:, 3]-x[:, 2]), np.median(y-x[:, 3]))]
     y = train["y"]
     p = parent.predict(train["x"][:, :18])
     lengths = [np.ptp(y[g]) for g in _sections(y)]

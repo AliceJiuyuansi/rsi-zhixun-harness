@@ -9,7 +9,7 @@ from pathlib import Path
 def build(source, out):
     audit = json.loads((source/"audit.json").read_bytes())
     raw = (source/"meta.json").read_bytes()
-    assert audit["policy"] in ("lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19") and sha256(raw).hexdigest() == audit["sha256"]
+    assert audit["policy"] in ("lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20") and sha256(raw).hexdigest() == audit["sha256"]
     initial = json.loads(raw)
     rows = [r for r in initial if r["split"] == "dev" or r["obs"]["signal"] != "update"]
     candidates = []
@@ -30,14 +30,14 @@ def build(source, out):
             margins = sorted(r["margin"] for r in pool)
             threshold = margins[len(pool)*3//4]
             anchor = "A8" if retry else "A7" if task == "C" else "A2"
-            if audit["policy"] == "lora_ver19" and task == "C" and not retry:
+            if audit["policy"] in ("lora_ver19", "lora_ver20") and task == "C" and not retry:
                 # Include rare, successful transitions even at moderate exposure.
                 rare = [r for r in pool if r["label"] == "A6" and
                         r["effective"]["A6"] < .94*r["effective"][anchor]][:10]
                 pool = rare + [r for r in pool if r not in rare]
             for r in pool[:n]:
                 losses = r["effective"]
-                if (audit["policy"] == "lora_ver19" and r["label"] == "A6"
+                if (audit["policy"] in ("lora_ver19", "lora_ver20") and r["label"] == "A6"
                         and losses["A6"] < .94*losses[anchor]):
                     pass
                 elif losses[anchor]-min(losses.values()) <= threshold:
