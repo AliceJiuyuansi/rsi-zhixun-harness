@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver14**。用真实候选的留出误差重新训练四组 LoRA，扩大 C 的增量选择范围，补充 B、C 重试证据。见[对照结果与权重记录](finals/records/lora_ver14.md)和[上一版](finals/records/lora_ver13.md)。历史版本保留在版本清单中。下方早期比赛资料和环境不适用于现场赛。
+当前版本为 **lora_ver15**。模型可主动保留父件，增量候选通过当轮验证后还要检查寿命继续下降时的风险。见[实验与限制](finals/records/lora_ver15.md)、[对应权重记录](finals/records/lv14-abc-shield-r16-e2-s821-04.md)和[上一版](finals/records/lora_ver14.md)。下方早期比赛资料和环境不适用于现场赛。
 
 ## 前期比赛记录
 

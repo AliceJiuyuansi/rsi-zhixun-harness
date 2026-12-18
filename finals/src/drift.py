@@ -6,6 +6,7 @@ from zipfile import BadZipFile
 
 import numpy as np
 import adaptation
+from forward_gate import assess as forward_review
 from baselines.data import read_dataset
 from evidence import TrainingSplit, _regression
 from signals import PLANS, WIDTH
@@ -359,8 +360,7 @@ def menu(meta, train_hash, metrics, history, number, fresh_n):
         opts = {k: v for k, v in plans.items() if k not in tried}
     else:
         opts = {}
-    if not opts or tried:
-        opts["A8"] = None
+    opts["A8"] = None
     obs = dict(task=task, signal="init" if cold else "update", round=number,
                val=round(metrics["rmse"], 2), new=fresh_n, choices=opts)
     if "fresh_rmse" in metrics:

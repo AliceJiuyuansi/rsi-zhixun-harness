@@ -58,7 +58,18 @@ def check(key, directory, checkpoints, tmp):
         f.write(lines[-1])
     new_train, new_val = signals.splits(base.meta, data, state)
     assert val["sha256"] != new_val["sha256"] and train["sha256"] == new_train["sha256"]
-    np.testing.assert_array_equal(val["x"], new_val["x"][:-1])
+    assert val["ids"] == new_val["ids"][:-1]
+    np.testing.assert_array_equal(val["y"], new_val["y"][:-1])
+    if key == "C":
+        # C re-computes uncached flight moments. One float64 ULP can vary
+        # across allocations. Require exact base inputs and stable predictions.
+        width = len(base.meta["paths"])
+        before, after = val["x"], new_val["x"][:-1]
+        np.testing.assert_array_equal(before[:, :width], after[:, :width])
+        np.testing.assert_array_max_ulp(before[:, width:], after[:, width:], maxulp=1)
+        np.testing.assert_allclose(loaded.predict(before), loaded.predict(after), rtol=1e-12, atol=1e-12)
+    else:
+        np.testing.assert_array_equal(val["x"], new_val["x"][:-1])
     assert new_val["cache_hits"] == (48 if key == "B" else 0)
     assert signals.guard(parent, parent)
     assert not signals.guard(parent, {"worst_loss": 2*parent["worst_loss"] + 1})

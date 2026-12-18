@@ -60,7 +60,9 @@ def replay(data, action):
                                        new=np.ones(len(added), bool),
                                        sha256=hashlib.sha256(z[added].tobytes()).hexdigest())
                 trial = signals.fit(active, update, drift.ADAPT["B"][action])
-                if drift.accept("B", signals.measure(active, check), signals.measure(trial, check)):
+                a, b = signals.measure(active, check), signals.measure(trial, check)
+                if (drift.forward_review("B", active, trial, update, a, b)["passed"]
+                        if hasattr(drift, "forward_review") else drift.accept("B", a, b)):
                     active = trial
                     adopted.append(stage+1)
             yield dict(cut=cut, size=size, offset=offset, action=action, initial_pass=passed,
@@ -70,7 +72,7 @@ def replay(data, action):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14"])
+    parser.add_argument("version", choices=["lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15"])
     parser.add_argument("--action", choices=["A0", "A2"], default="A2")
     args = parser.parse_args()
     path = ROOT/"dist"/(args.version+".zip")

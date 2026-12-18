@@ -1,5 +1,5 @@
 {
-  "lora_ver14": {
+  "lora_ver15": {
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "src/contest_submission.py",
@@ -12,7 +12,23 @@
     "src/baselines/predict.py": "src/baselines/predict.py",
     "src/signals.py": "src/signals.py",
     "src/drift.py": "src/drift.py",
-    "src/adaptation.py": "src/adaptation.py"
+    "src/adaptation.py": "src/adaptation.py",
+    "src/forward_gate.py": "src/forward_gate.py"
+  },
+  "lora_ver14": {
+    "src/c_inverse.py": "src/c_inverse.py",
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver14/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver14/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "variants/lora_ver14/src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/signals.py": "src/signals.py",
+    "src/drift.py": "variants/lora_ver14/src/drift.py",
+    "src/adaptation.py": "variants/lora_ver14/src/adaptation.py"
   },
   "lora_ver13": {
     "src/c_inverse.py": "src/c_inverse.py",

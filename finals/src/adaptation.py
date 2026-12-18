@@ -65,6 +65,7 @@ def calibrate(task, head, train, spec):
                  radius=max((.5 if engine else .14)*head["max_rul"], 2.5*stats["mad"]),
                  offset=float(power*np.clip(stats["residual"], -limit, limit)))
     if engine:
+        local["method"] = spec["method"]
         envelope = spec["method"] == "envelope" and stats["count"] >= 4
         local["offset"] = float(np.clip(local["offset"], -10 if envelope else -5, 5))
         # A full upward correction is evidence against a one-sided ceiling.
@@ -112,6 +113,12 @@ def calibrate(task, head, train, spec):
                          width=max(.008, min(.026, 2*spread)))
             if spec["method"] == "pace" and 1 <= span <= 24:
                 local["forecast"] = max(0., stats["median"]-1.55*span)
+        if envelope and stats["level"] < .5*head["max_rul"] and head.get("consensus"):
+            residual, over = current_error(head, train)
+            # Maintain the parent away from the affected lower-life neighbourhood.
+            local.update(mode="local", current_error=residual, current_over=over,
+                         fade=0., history=1., signed=float(np.clip(residual*.55, -4., 4.)))
+            local.pop("forecast", None)
         # Retain a bounded, decaying correction only outside the new neighbourhood.
         head["bank"] = (head.get("bank", []) + [local])[-4:]
     else:

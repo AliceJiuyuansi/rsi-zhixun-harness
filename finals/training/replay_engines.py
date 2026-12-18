@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None):
+def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None, seed_base=None):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -60,13 +60,15 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
             schedules = [(held, 0), (held[np.linspace(0, len(held)-1, 25).round().astype(int)], 0)]
             # Perturb the sampling phase and validation position without changing the fitted parent.
             for rep in range(stress):
-                rng = np.random.default_rng((9017 if alternate else 137)+100*index+rep)
+                initial_seed = (9017 if alternate else 137) if seed_base is None else seed_base
+                rng = np.random.default_rng(initial_seed+100*index+rep)
                 sampled = np.array([rng.choice(group) for group in np.array_split(held, 25)])
                 schedules.append((sampled, rep % 5))
             for schedule, (rows, offset) in enumerate(schedules):
                 active = model
                 xv, yv = v, val["y"]
                 scores, adopted, bias, rates, alternatives = [], [], [], [], []
+                gates = []
                 for stage, block in enumerate(np.array_split(rows, 5)):
                     query = original["x"][block]
                     prediction = active.predict(query)
@@ -105,6 +107,15 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                              if hasattr(drift, "updates") else drift.ADAPT["C"])
                     chosen = update_key or action
                     trial = signals.fit(active, update, plans[chosen])
+                    a = signals.measure(active, check)
+                    def evaluate(candidate):
+                        b = signals.measure(candidate, check)
+                        if hasattr(drift, "forward_review"):
+                            return drift.forward_review("C", active, candidate, update, a, b)
+                        ok = (drift.accept("C", a, b) if hasattr(drift, "accept")
+                              else drift.gate(a, b) and signals.guard(a, b))
+                        return dict(passed=bool(ok))
+                    decision = evaluate(trial)
                     if matched:
                         # Counterfactuals never affect which branch is advanced.
                         future = np.array_split(rows, 5)[stage+1]
@@ -114,23 +125,24 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                         menu = {"hold": loss(active)}
                         for key, spec in plans.items():
                             alt = trial if key == chosen else signals.fit(active, update, spec)
-                            accepted = drift.accept("C", signals.measure(active, check), signals.measure(alt, check))
+                            verdict = decision if key == chosen else evaluate(alt)
+                            accepted = verdict["passed"]
+                            if "validation" in verdict:
+                                gates.append(dict(verdict, stage=stage, key=key, before=menu["hold"], after=loss(alt)))
                             menu[key] = loss(alt) if accepted else menu["hold"]
                         alternatives.append(menu)
-                    a, b = signals.measure(active, check), signals.measure(trial, check)
-                    if (drift.accept("C", a, b) if hasattr(drift, "accept")
-                            else drift.gate(a, b) and signals.guard(a, b)):
+                    if decision["passed"]:
                         active = trial
                         adopted.append(stage+1)
                 yield dict(fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted,
-                           skip=skip, update=chosen, bias=bias, rates=rates, alternatives=alternatives, strategy=strategy)
+                           skip=skip, update=chosen, bias=bias, rates=rates, alternatives=alternatives, strategy=strategy, gates=gates)
 
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
@@ -139,12 +151,13 @@ if __name__ == "__main__":
     parser.add_argument("--strategy", default="release",
                         choices=["release", "thermal", "thermal_fade", "signed", "signed_fade", "transfer"])
     parser.add_argument("--alternate", action="store_true", help="intermediate offsets and new seeds")
+    parser.add_argument("--seed-base", type=int, help="independent jitter schedule")
     parser.add_argument("--update", choices=["A0", "A2", "A3", "A7"])
     args = parser.parse_args()
     if args.alternate and not args.matched:
         parser.error("alternate requires matched mode")
-    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14"):
-        parser.error("matched mode requires ver12 or ver13")
+    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15"):
+        parser.error("matched mode requires ver12 or newer")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
@@ -153,5 +166,5 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update):
-            print(json.dumps(dict(result, sha256=digest), allow_nan=False))
+        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update, seed_base=args.seed_base):
+            print(json.dumps(dict(result, sha256=digest, seed_base=args.seed_base), allow_nan=False))

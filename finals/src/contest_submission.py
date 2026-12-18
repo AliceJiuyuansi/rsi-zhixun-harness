@@ -14,6 +14,7 @@ from baselines.data import json_value, sha256, MAX_BYTES
 import signals
 import drift
 import adaptation
+import forward_gate
 import selector as sel
 import numpy as np
 
@@ -137,10 +138,23 @@ class Session:
                 if self.meta["profile"] == "C":
                     obs["cohort"] = adaptation.describe(stats)
                     obs["parent_error"] = list(adaptation.current_error(self.meta["signal_v5"], train))
+                estimate = forward_gate.forecast(self.meta["profile"], self.meta["signal_v5"], train)
+                obs["outlook"] = round(estimate["forward"], 2)
+                if (self.meta["profile"] == "C" and estimate["n"] >= 4 and
+                        estimate["residual"] > 0 > estimate["stress"] and
+                        0 < estimate["over"] < 1 and stats["spread"] > .015):
+                    obs["reversal"] = round(estimate["stress"], 2)
             if added and any(opts.values()):
-                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error") if k in obs}
-        if self.metric == "macro_f1" and self.before == 1.0:
+                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error", "outlook", "reversal") if k in obs}
+        # A deliberate no-op applies only to this exact parent and these two files.
+        retained = bool(cached and cached.get("voluntary_hold"))
+        if retained:
+            self.report["retained_decision"] = True
+        if retained or (self.metric == "macro_f1" and self.before == 1.0):
             opts = {"A8": None}
+        if any(opts.values()):
+            opts["A8"] = None
+            obs.update(choices=opts, voluntary=True)
         if list(opts) == ["A8"]:
             obs = dict(task=obs["task"], signal="hold", round=obs["round"],
                        val=round(self.before, 5), choices=opts)
@@ -160,6 +174,8 @@ class Session:
             val_n=val_n,
             proposed=self.calls[0]["raw"],
             intervention=opts[choice] is not None and not why,
+            active_decision=len(opts) > 1 and not why,
+            train_requested=opts[choice] is not None,
         )
         self.hypothesis = f"检验 {choice} 对 {self.metric} 的影响，只有严格改善才晋升"
         if self.report.get("new_train"):
@@ -168,7 +184,13 @@ class Session:
             self.report["fallback_reason"] = "time_reserve"
             return self.finish("budget_hold", "预算不足以安全完成训练，保留父件")
         if opts[choice] is None:
-            return self.finish("hold", "模型选择跳过续训")
+            if why:
+                return self.finish("invalid_hold", "模型输出无效，保留父模型")
+            if len(opts) > 1:
+                self.report["voluntary_hold"] = True
+                self.hypothesis = "模型主动保留父模型，本批次不拟合候选"
+                return self.finish("active_hold", self.hypothesis)
+            return self.finish("hold", "沿用本批主动保留决策" if retained else "没有新的可执行候选")
         key = choice
         if self.metric == "macro_f1" and self.before == 1.0:
             self.report["intervention"] = False
@@ -239,8 +261,13 @@ class Session:
             return self.finish("training_hold", "候选训练失败，保留父件")
         if not update and result["gain"] <= 0:
             return self.finish("hold", "候选未超过同验证集父件")
-        if update and not drift.accept(self.meta["profile"], parent_score, measured):
-            return self.finish("drift_hold", "新增或历史验证样本误差超限，保留父模型")
+        if update:
+            review = drift.forward_review(self.meta["profile"], self.parent, child, train, parent_score, measured)
+            result["review"] = review
+            if not review["validation"]:
+                return self.finish("drift_hold", "新增、历史或分组验证未通过")
+            if not review["passed"]:
+                return self.finish("forward_hold", "候选在寿命继续下降的压力测试中扩大偏差")
         if update and result["gain"] <= 0:
             self.report["recent_recovery"] = True
         if not update and not signals.guard(parent_score, measured):
@@ -358,10 +385,10 @@ class Session:
         ):
             return self.finish("host_veto", "平台主指标无效")
         self.report["host_metric"] = value
-        if self.report.get("recent_recovery"):
-            if value is None or not math.isclose(value, result["value"], rel_tol=1e-5, abs_tol=1e-5):
-                return self.finish("host_veto", "近期恢复方案的总误差未通过平台复核")
-        elif value is not None and self.sign * (value - self.before) <= 0:
+        if "review" in result and (value is None or not math.isclose(
+                value, result["value"], rel_tol=1e-5, abs_tol=1e-5)):
+            return self.finish("host_veto", "增量候选总误差未通过平台复核")
+        if not self.report.get("recent_recovery") and value is not None and self.sign * (value - self.before) <= 0:
             return self.finish("host_veto", "平台回执未证实提升，保留父模型")
         self.report["selected"] = key
         self.selected_id = submitted["artifact_id"]
@@ -392,6 +419,8 @@ class Session:
         receipt = dict(policy=d.VERSION, new_train=self.report.get("new_train", 0), checkpoint=selected.get("sha256", self.checkpoint),
                        train=self.report["train_sha256"], val=self.report["validation_sha256"],
                        val_n=self.report["val_n"], metrics=selected.get("val", self.report["parent_metrics"]))
+        if outcome == "active_hold" or (outcome == "hold" and self.report.get("retained_decision")):
+            receipt["voluntary_hold"] = True
         if key == "P" and getattr(self, "evidence", None):
             receipt["evidence"] = self.evidence
         receipt["sizes"] = dict(train=Path(self.rnd.data.train_path).stat().st_size,

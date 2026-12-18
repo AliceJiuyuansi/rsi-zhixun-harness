@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v14": {"B": "A2", "C": "A7"},
+POLICIES = {"v15": {"B":"A2", "C":"A7"},
+            "v14": {"B": "A2", "C": "A7"},
             "v13": {"B": "A2", "C": "A7"},
             "v12": {"B": "A2", "C": "A7"},
             "v11": {"B": "A2", "C": "A7"},
@@ -37,7 +38,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -90,14 +91,17 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 if task == "C" and obs["signal"] == "update":
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                action = "A8" if "A8" in menu else next(iter(menu))
+                if policy == "v15" and "hold" in menu:
+                    action = "hold"
+                else:
+                    action = "A8" if "A8" in menu else next(iter(menu))
             return {"choice": action}
 
         for index, block in enumerate(chunks):
@@ -111,7 +115,8 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
                 rec = host.step(callback or choose)["configuration"]
                 cpu = time.process_time()-start
                 assert len(host.queries) == 1 and len(host.candidates) <= 1 and rec["state_saved"]
-                assert rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold"}
+                assert rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold",
+                                          "active_hold", "forward_hold", "invalid_hold"}
                 if index and not retry and policy != "v5":
                     assert rec["new_train"] == len(last)-len(last[::5])
                     assert rec["new_validation"] == len(last[::5])

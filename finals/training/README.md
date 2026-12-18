@@ -1,5 +1,44 @@
 # 训练和实验记录
 
+## lora_ver15
+
+从主仓库根目录开始。DATA 指向官方 v4 数据，LOG 为新的私有实验目录，SHIELD 指向 ver14 的 Shield 权重回执，包含匹配的 uri。PT、TOK 采用下文 ver14 的约定。脚本使用本次发布的 ZIP，历史版本按各自映射重建。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$LOG/eval"
+python finals/package.py all
+python finals/test_v15.py
+for v in 14 15; do
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched --stress 20 > "$LOG/eval/$v-primary.jsonl"
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched --stress 20 --alternate > "$LOG/eval/$v-extra.jsonl"
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched --stress 20 --alternate --seed-base 32027 > "$LOG/eval/$v-confirm.jsonl"
+  python finals/training/replay_bearings.py "$DATA" "lora_ver$v" > "$LOG/b$v.jsonl"
+done
+python finals/training/compare_v15.py "$LOG/eval" > "$LOG/paired.json"
+cmp "$LOG/b14.jsonl" "$LOG/b15.jsonl"
+for mode in hold fixed; do
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/$mode" --policy "$mode"
+done
+for mode in probe fixed; do
+  python finals/training/evaluate_v15.py "$DATA" "$LOG/$mode-sparse" --policy "$mode" --sparse
+done
+```
+
+hold 模拟每批主动保留。probe 强制 C 先尝试 blend 以复现误采纳。fixed 首轮用 balanced、forward、fusion，后续优先 track 或 envelope，被拒时保留。以上均不调用模型服务。新增的候选反事实按下一段误差评价，验收本身看不到该段答案。
+
+以下命令会调用计费服务。仅离线复核时可增加 `--reuse 历史目录`，逐轮检查相同的权重、提示及顺序，只用于同解码设置下的日志。线上每轮都调用模型。私有 CSV 包含权重地址和原始响应，不上传版本库。
+
+```sh
+run_v15() {
+  python finals/training/evaluate_v15.py "$DATA" "$@" --policy live --tokenizer "$TOK" --python "$PT" --weights "$SHIELD" --execute
+}
+run_v15 "$LOG/release"
+run_v15 "$LOG/release-sparse" --sparse
+python finals/training/audit_v15.py "$SHIELD" "$LOG/release" "$LOG/release-sparse" "$LOG/trace.csv" > "$LOG/sdk.json"
+```
+
 ## lora_ver14
 
 从仓库根目录开始。准备好[比赛 SDK 及 NumPy](../README.md)、解压后的官方数据 DATA、私有空目录 LOG、与 Qwen3.5-4B 匹配的分词器目录 TOK、安装好 pytrio、tokenizers、jinja2 的 Python 解释器 PT 及旧权重回执 LV4。PT 和目录使用绝对路径。模型认证通过私有环境提供。

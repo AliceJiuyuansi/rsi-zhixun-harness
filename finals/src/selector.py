@@ -192,6 +192,10 @@ def transfer_messages(obs):
             level, span, center, spread = obs["cohort"]
             payload["估计,跨度,温差,MAD"] = [round(level, 1), round(span, 1),
                                                 round(center, 3), round(spread, 3)]
+        if "outlook" in obs:
+            payload["前推真减估"] = obs["outlook"]
+        if "reversal" in obs:
+            payload["压力情景真减估"] = obs["reversal"]
         if "rejected_delta" in obs:
             payload["上个候选新旧误差变化%"] = obs["rejected_delta"]
         payload["choices"] = {k: v["strength"] if v else None for k, v in methods.items()}
@@ -210,6 +214,13 @@ def transfer_messages(obs):
             system = ('上个方案未通过验收。仅从choices选择降低RMSE的候选或hold保留父模型。'
                       '只输出{"choice":"方法名"}。')
         payload["retry"] = True
+    if obs.get("voluntary"):
+        if "reversal" in obs:
+            system += "工况分散，压力情景与本批偏差反向。优先考虑hold，若有充分依据也可更新。"
+        elif obs["signal"] == "update":
+            system += "看下一批。方向冲突或收益不足选hold保留父模型。"
+        else:
+            system += "无改善把握可选hold保留父模型。"
     return [dict(role="system", content=system), dict(role="user", content=dump(payload))]
 
 
@@ -226,6 +237,8 @@ def choose(rnd, obs, calls):
         mapping = {named[k]: k for k in obs["choices"]}
     label, why = parse(raw, mapping)
     choice = mapping[label] if not why else next(iter(obs["choices"]))
+    if why and obs.get("voluntary") and "A8" in obs["choices"]:
+        choice = "A8"
     if why and "c_policy" in obs:
         choice = obs["c_policy"]["default"]
     usage = reply.response.get("usage") or {}
