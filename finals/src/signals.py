@@ -33,6 +33,8 @@ def splits(meta, data, state):
     args = (meta["task"], meta["classes"], meta["paths"])
     stats = {"gram": np.zeros((26, 26)), "rhs": np.zeros((26, 2))} if task == "C" else None
     def cache(name):
+        if task == "A":
+            return state / (name + "-cwru-v16.npz")
         return state / (name + "-ims-v5.npz") if task == "B" else None
     train = TrainingSplit(read_dataset(data.train_path, *args, extend=True, stats=stats, cache=cache("train")))
     val = read_dataset(data.validation_path, *args, extend=True, cache=cache("val"))

@@ -158,7 +158,7 @@ class Session:
         if list(opts) == ["A8"]:
             obs = dict(task=obs["task"], signal="hold", round=obs["round"],
                        val=round(self.before, 5), choices=opts)
-        obs = sel.small(obs)
+        obs = sel.small(dict(obs, compact=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
         choice, why = sel.choose(self.rnd, obs, self.calls)
@@ -211,8 +211,12 @@ class Session:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 child = signals.fit(self.parent, train, opts[key])
                 self.child = child
-                measured = signals.measure(child, val)
                 update = train.get("projected", False)
+                if update:
+                    measured, review = drift.select_update(self.meta["profile"], self.parent, child,
+                                                          train, parent_score, val)
+                else:
+                    measured = signals.measure(child, val)
                 value = measured[self.metric]
                 thermal = not update and self.meta["profile"] == "C"
                 gradients = child.meta["steps"] - self.meta["steps"] if thermal else 0
@@ -232,7 +236,9 @@ class Session:
                             result["update_kind"] = "directional_forecast"
                     if self.meta["profile"] == "C":
                         local = child.meta["signal_v5"]["bank"][-1]
-                        if "mode" in local:
+                        if local.get("mode") == "window":
+                            result.update(update_kind="window", correction=local.copy())
+                        elif "mode" in local:
                             result.update(update_kind=local["mode"],
                                           correction={k: local[k] for k in
                                                       ("current_error", "current_over", "signed",
@@ -262,7 +268,6 @@ class Session:
         if not update and result["gain"] <= 0:
             return self.finish("hold", "候选未超过同验证集父件")
         if update:
-            review = drift.forward_review(self.meta["profile"], self.parent, child, train, parent_score, measured)
             result["review"] = review
             if not review["validation"]:
                 return self.finish("drift_hold", "新增、历史或分组验证未通过")

@@ -168,9 +168,43 @@ def names(obs):
     return mapping
 
 
+def compact_policy(obs, methods):
+    """Keep the action space, current evidence and retry deltas in a small request."""
+    task, kind = obs["task"], obs["signal"]
+    payload = dict(task=task, signal=kind)
+    if kind == "hold":
+        system = '只输出{"choice":"hold"}'
+    else:
+        system = '只输出{"choice":"候选名"}。'
+        if kind == "update":
+            system += "降低后续误差，风险高用hold。"
+            methods = {k: (v["strength"] if v else None) for k, v in methods.items()}
+            payload["n"] = obs.get("new", 0)
+            if "train_error" in obs:
+                evidence = obs.get("parent_error", obs["train_error"])
+                payload["残差"] = [round(x, 2) for x in evidence]
+            if "cohort" in obs:
+                level, span, center, spread = obs["cohort"]
+                payload["寿命"] = [round(level), round(span), round(center*1000), round(spread*1000)]
+            if "outlook" in obs:
+                payload["前推"] = round(obs["outlook"], 1)
+            if "failed" in obs:
+                payload["retry"] = obs.get("rejected_delta") or True
+        else:
+            system += "提高F1。" if task == "A" else "降低RMSE。"
+            payload["val"] = round(obs["val"], 3)
+            if task == "A":
+                payload["recall"] = [round(x, 2) for x in obs["recall"]]
+            methods = {k: (next(iter(v.values())) if v else None) for k, v in methods.items()}
+    payload["choices"] = methods
+    return [dict(role="system", content=system), dict(role="user", content=dump(payload))]
+
+
 def transfer_messages(obs):
     named = names(obs)
     methods = {named[k]: v for k, v in obs["choices"].items()}
+    if obs.get("compact"):
+        return compact_policy(obs, methods)
     if obs["signal"] == "hold":
         system = '无可训练项，只输出{"choice":"hold"}'
         payload = dict(task=obs["task"], signal="hold", choices=methods)

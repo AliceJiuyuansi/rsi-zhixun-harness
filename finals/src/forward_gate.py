@@ -49,6 +49,13 @@ def assess(task, parent, child, train, before, after):
         frozen = adaptation.reference(head, x[:, 0])
         overshoot = float(np.median(prediction-frozen))
         info.update(overshoot=overshoot, level=float(np.median(frozen)))
+        if last.get("bank") and last["bank"][-1].get("mode") == "window" and reliable:
+            # Identical validation predictions are possible for a genuinely
+            # local update. Require training evidence and zero slice changes.
+            if (all(before.get(k) == after.get(k) for k in
+                    ("rmse", "historic_rmse", "fresh_rmse", "rul_rmse"))
+                    and "fresh_rmse" in before and abs(info["residual"]) > .05):
+                base = True
         method = last["bank"][-1].get("method") if last.get("bank") else None
         # Unanimous underestimation supports an envelope correction. Direct
         # shifts and blends are more exposed to a reversal at high RUL.

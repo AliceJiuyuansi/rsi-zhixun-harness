@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None, seed_base=None):
+def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None, seed_base=None, irregular=False):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -62,7 +62,10 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
             for rep in range(stress):
                 initial_seed = (9017 if alternate else 137) if seed_base is None else seed_base
                 rng = np.random.default_rng(initial_seed+100*index+rep)
-                sampled = np.array([rng.choice(group) for group in np.array_split(held, 25)])
+                if irregular:
+                    sampled = np.sort(rng.choice(held, 25, replace=False))
+                else:
+                    sampled = np.array([rng.choice(group) for group in np.array_split(held, 25)])
                 schedules.append((sampled, rep % 5))
             for schedule, (rows, offset) in enumerate(schedules):
                 active = model
@@ -109,6 +112,8 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                     trial = signals.fit(active, update, plans[chosen])
                     a = signals.measure(active, check)
                     def evaluate(candidate):
+                        if hasattr(drift, "select_update"):
+                            return drift.select_update("C", active, candidate, update, a, check)[1]
                         b = signals.measure(candidate, check)
                         if hasattr(drift, "forward_review"):
                             return drift.forward_review("C", active, candidate, update, a, b)
@@ -142,7 +147,7 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
@@ -150,13 +155,14 @@ if __name__ == "__main__":
     parser.add_argument("--matched", action="store_true", help="five offsets with same-parent alternatives")
     parser.add_argument("--strategy", default="release",
                         choices=["release", "thermal", "thermal_fade", "signed", "signed_fade", "transfer"])
+    parser.add_argument("--irregular", action="store_true", help="unequal gaps on public train trajectories")
     parser.add_argument("--alternate", action="store_true", help="intermediate offsets and new seeds")
     parser.add_argument("--seed-base", type=int, help="independent jitter schedule")
     parser.add_argument("--update", choices=["A0", "A2", "A3", "A7"])
     args = parser.parse_args()
     if args.alternate and not args.matched:
         parser.error("alternate requires matched mode")
-    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15"):
+    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14", "lora_ver15", "lora_ver16"):
         parser.error("matched mode requires ver12 or newer")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -166,5 +172,7 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update, seed_base=args.seed_base):
+        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update, seed_base=args.seed_base, irregular=args.irregular):
+            if args.irregular:
+                result["irregular"] = True
             print(json.dumps(dict(result, sha256=digest, seed_base=args.seed_base), allow_nan=False))

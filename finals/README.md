@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver15](records/lora_ver15.md)。LoRA 首次决策就可以选 hold。在 B、C 上，验收同时检查当轮验证与寿命继续下降的风险。使用 [Shield 的原始训练记录](records/lv14-abc-shield-r16-e2-s821-04.md)，权重与 ZIP 分开绑定。详见[复现步骤](training/README.md)。
+当前发布 [lora_ver16](records/lora_ver16.md)。C 改进高寿命区预测和分批校正，A 复用输入特征。建议使用[本次风险加权微调权重](records/lv16-abc-risk-r16-e2-s917.md)并绑定对应训练记录。详见[复现步骤](training/README.md)。
 
 [lora_ver14](records/lora_ver14.md)。Qwen 在 C 更新时可选择局部偏移、寿命上界、保留历史或按跨度前推，B、C 在同一批数据上重试时可见上个候选的分组误差变化。参见[训练与复现步骤](training/README.md)。提交 ZIP 后还需单独绑定 Sampler 和与之对应的训练记录。
 
@@ -18,7 +18,7 @@
 
 早期单因素实验以 `lora_ver8` 为基准，分别构建 `lab60_risk`、`lab60_gas`、`lab60_f50`。各包的源文件以 [packages.json](packages.json) 同名条目为准。运行 `python finals/package.py all` 后在 `finals/dist` 执行 `sha256sum --check ../SHA256SUMS`。三项实验共用 [lv4 微调记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。具体改动和验证限制见[单因素实验记录](records/lab60_field.md)。
 
-当前开发版本为 [lora_ver15](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver16](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
 [lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
 
@@ -34,6 +34,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver16` | C 高寿命区温度校准、分批寿命预测与离散强度验收，A 特征复用，缩短模型提示 |
 | `lora_ver15` | 主动保留、前推压力测试、低剩余寿命局部校正和增量回执核对 |
 | `lora_ver14` | 四组 ABC LoRA 重训、C 四种增量配置、B 和 C 重试反馈 |
 | `lora_ver13` | C 逐机交叉拟合、实际父模型残差与冷启动渐退 |
@@ -81,7 +82,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver15
+python finals/package.py lora_ver16
+python finals/test_v16.py
 python finals/test_v15.py
 python finals/test_v14.py
 python finals/test_v13.py

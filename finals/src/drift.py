@@ -19,6 +19,8 @@ ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
 def updates(task, head, count):
     choices = ADAPT[task]
     if task == "C" and head.get("revision") == 14 and head.get("consensus") and count >= 4:
+        if head.get("plateau"):
+            choices = dict(choices, A7=dict(method="envelope", strength=.95))
         return {**choices,
                 "A2": dict(method="blend", strength=.55, cold=.65, history=.7),
                 "A3": dict(method="pace", strength=.85, cold=.15, history=.25)}
@@ -131,7 +133,7 @@ def _fit(parent, train, spec, half=None):
     if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
         import c_inverse
         head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
-        head.update(consensus=True, revision=14, gradual=True, signed=True)
+        head.update(plateau=True, consensus=True, revision=14, gradual=True, signed=True)
         head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
         bias = adaptation.fit_transfer(z, x[:, 46:], y, head)
@@ -189,6 +191,9 @@ def project(model, x):
                     if "transfer_bias" in head:
                         cold += adaptation.transfer_bias(head, x[:, 46:], out)
                         cold = cold.clip(0, head["max_rul"])
+                    if head.get("plateau"):
+                        from wear import plateau
+                        cold = plateau(head, x[:, 46:], z, out, signature, cold)
                     return np.column_stack((out, signature, cold))
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
@@ -376,3 +381,17 @@ def retry_delta(parent, trial):
     if not all(parent.get(k, 0) > 0 and k in trial for k in keys):
         return None
     return [round(100*(trial[k]/parent[k]-1), 2) for k in keys]
+
+
+def select_update(task, parent, child, train, before, val):
+    """One fit, discrete readout selection. Never use validation to fit a shift."""
+    last = (child.meta["signal_v5"].get("bank") or [{}])[-1]
+    window = task == "C" and last.get("mode") == "window"
+    for gain in ((1., .6, .3, .12) if window else (1.,)):
+        if window:
+            last["gain"] = gain
+        after = measure(child, val)
+        review = forward_review(task, parent, child, train, before, after)
+        if review["passed"]:
+            break
+    return after, review

@@ -10,13 +10,13 @@ from compare_v15 import ROOT, load
 from trace_v14 import trace
 
 
-def inspect(folder, uri, sparse):
+def inspect(folder, uri, sparse, policy="lora_ver15"):
     sdk = folder/"sdk"
     rounds = load(sdk/"rounds.jsonl")
     calls = load(folder/"calls.jsonl")
     scores = load(sdk/"scores.jsonl")
     sha = (sdk/"zip.sha256").read_text()
-    assert sha+"  lora_ver15.zip" in (ROOT/"SHA256SUMS").read_text().splitlines()
+    assert sha+f"  {policy}.zip" in (ROOT/"SHA256SUMS").read_text().splitlines()
     assert len(calls) == len(rounds) == (10 if sparse else 22)
     assert len(scores) == (5 if sparse else 11)
     out = {}
@@ -37,7 +37,7 @@ def inspect(folder, uri, sparse):
     for call, r, record in zip(calls, rounds, details, strict=True):
         assert call["model"] == uri
         assert json.loads(call["messages"][-1]["content"]) == r["calls"][0]["observation"]
-        assert r["policy"] == "lora_ver15" and r["state_saved"]
+        assert r["policy"] == policy and r["state_saved"]
         if r["outcome"] == "active_hold":
             assert not r["results"] and r["active_decision"] and not r["fallback_reason"]
         review = r["results"].get(r["choice"], {}).get("review", {})
@@ -54,10 +54,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for key in ("weights", "dense", "sparse", "private_csv"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--v16", action="store_true")
     args = parser.parse_args()
+    policy = "lora_ver16" if args.v16 else "lora_ver15"
     uri = json.loads(args.weights.read_bytes())["uri"]
-    dense, a = inspect(args.dense, uri, False)
-    sparse, b = inspect(args.sparse, uri, True)
+    dense, a = inspect(args.dense, uri, False, policy)
+    sparse, b = inspect(args.sparse, uri, True, policy)
     with args.private_csv.open("x", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(a[0]))
         writer.writeheader()

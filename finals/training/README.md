@@ -1,5 +1,65 @@
 # 训练和实验记录
 
+## lora_ver16
+
+沿用下方环境约定。LOG 使用新的私有目录，DATA 指向现场赛 v4 的 A、B、C。CHECKPOINTS 指向 CPU 从零生成的起点目录，含 `fit-A/checkpoint.npz` 等。运行前使用对应的 SDK 1.0.10 与 NumPy 1.26.4。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$LOG/eval"
+python finals/package.py all
+python finals/test_v16.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS" --dist finals/dist
+for v in 15 16; do
+  engine_v16_replay() {
+    python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched "$@"
+  }
+  engine_v16_replay --stress 20 > "$LOG/eval/$v-primary.jsonl"
+  engine_v16_replay --stress 20 --alternate > "$LOG/eval/$v-extra.jsonl"
+  engine_v16_replay --stress 20 --alternate --seed-base 32027 > "$LOG/eval/$v-confirm.jsonl"
+  engine_v16_replay --stress 8 --irregular --seed-base 72413 > "$LOG/eval/$v-irregular.jsonl"
+  python finals/training/replay_bearings.py "$DATA" "lora_ver$v" > "$LOG/b$v.jsonl"
+  python finals/training/bench_cache_v16.py "$DATA" "$CHECKPOINTS" "$v" > "$LOG/cache-$v.jsonl"
+done
+python finals/training/compare_v15.py "$LOG/eval" --v16 > "$LOG/paired.json"
+python finals/training/panel_v14.py "$DATA" "$LOG/panel" --v16
+python finals/training/risk_v16.py "$LOG/panel" "$LOG/risk"
+python finals/training/evaluate_v15.py "$DATA" "$LOG/fixed" --version v16 --policy fixed
+python finals/training/evaluate_v15.py "$DATA" "$LOG/fixed-sparse" --version v16 --policy fixed --sparse
+```
+
+以下命令使用已登录的 PyTRiO 环境 PT 和本地 Qwen 分词器目录 TOK。带 `--execute` 的步骤产生实际用量。重新训练应换用独立名称并保留原回执。
+
+```sh
+train_policy_v16() {
+  "$PT" -B finals/training/sampler.py train "$LOG/$1" "$TOK" "$LOG" "$2" \
+    --rank 16 --lr .0001 --epochs 2 --seed "$3" --batch "$4" --execute
+  "$PT" -B finals/record_sampler.py "$LOG/$2" "$LOG/samplers" "$2"
+  python finals/training/prefetch_v16.py "$DATA" "$LOG/$1-live" --weights "$LOG/$2/weights.json" \
+    --python "$PT" --tokenizer "$TOK" --execute --plan "$LOG/fixed" "$LOG/fixed-sparse"
+  python finals/training/audit_v15.py --v16 "$LOG/$2/weights.json" "$LOG/$1-live" \
+    "$LOG/$1-live-sparse" "$LOG/$1-trace.csv" > "$LOG/$1-sdk.json"
+}
+train_policy_v16 panel lv16-abc-window-r16-e2-s916 916 32
+train_policy_v16 risk lv16-abc-risk-r16-e2-s917 917 60
+# SHIELD 为旧权重在队内保存的回执，含 uri
+"$PT" -B finals/training/sampler.py compare "$LOG/risk" "$TOK" "$LOG" lv16-abc-risk-r16-e2-s917 --reference "$SHIELD" --execute
+```
+
+离线预取只复用相同权重、相同解码设置、相同消息的真实回答。实际选择改变后，缺失提示另行请求。资源表按每轮请求求和，重复提示仍计入。若需全部逐轮调用，改用下方 `evaluate_v15.py` 的 `--policy live --version v16`。所有离线工具均排除在参赛 ZIP 之外。正式运行每轮向平台请求一次模型决策。
+
+发布复核另从同一个起点逐轮请求风险加权模型，不加载离线提示缓存。
+
+```sh
+risk_direct_v16() {
+  python finals/training/evaluate_v15.py "$DATA" "$@" --version v16 --policy live --tokenizer "$TOK" --python "$PT" --execute --weights "$LOG/lv16-abc-risk-r16-e2-s917/weights.json"
+}
+risk_direct_v16 "$LOG/risk-direct"
+risk_direct_v16 "$LOG/risk-direct-sparse" --sparse
+python finals/training/audit_v15.py --v16 "$LOG/lv16-abc-risk-r16-e2-s917/weights.json" "$LOG/risk-direct" "$LOG/risk-direct-sparse" "$LOG/risk-direct-trace.csv" > "$LOG/risk-direct-sdk.json"
+```
+
 ## lora_ver15
 
 从主仓库根目录开始。DATA 指向官方 v4 数据，LOG 为新的私有实验目录，SHIELD 指向 ver14 的 Shield 权重回执，包含匹配的 uri。PT、TOK 采用下文 ver14 的约定。脚本使用本次发布的 ZIP，历史版本按各自映射重建。

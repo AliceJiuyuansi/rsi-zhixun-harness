@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def emit(obs, ident, split, before, effective, details, anchor=None):
+    if args.v16:
+        obs = dict(obs, compact=True, voluntary=True)
+        obs["choices"].setdefault("A8", None)
+        effective.setdefault("A8", before)
     obs = selector.small(obs)
     prompt = sha256(selector.dump(selector.transfer_messages(obs)).encode()).hexdigest()
     if prompt in seen:
@@ -28,11 +32,18 @@ def emit(obs, ident, split, before, effective, details, anchor=None):
         key = anchor
     elif "A8" in effective and effective["A8"] <= best*1.01 + 1.e-8:
         key = "A8"
+    if args.v16 and obs["signal"] == "update":
+        # Prefer an established action within noise. Teach hold if it is
+        # materially safer, including after an expensive failed attempt.
+        if anchor is not None and effective[anchor] <= best*1.08+1.e-8:
+            key = anchor
+        elif before <= best*1.025+1.e-8:
+            key = "A8"
     history = dict(id=ident, task=obs["task"], split=split, prompt=prompt, obs=obs,
                    before=before, effective=effective, label=key, margin=max(effective.values())-best)
     print(selector.dump(dict(history, trials=details)), file=log)
     if split == "train" and obs["signal"] == "update" and "failed" not in obs:
-        if best >= before*.996 or history["margin"] <= .015*max(before, 1.e-6):
+        if (not args.v16 and best >= before*.996) or history["margin"] <= .015*max(before, 1.e-6):
             return
     samples.append(history)
 
@@ -108,6 +119,9 @@ def panel(task, tmp):
             before = signals.measure(parent, val)
             head = parent.meta["signal_v5"]
             opts, obs = drift.menu(parent.meta, digest, before, [], 3+2*j, len(add))
+            if args.v16:
+                from forward_gate import forecast
+                obs["outlook"] = round(forecast(task, head, t)["forward"], 2)
             summary = adaptation.summary(head, t)
             obs["train_error"] = [summary["residual"], summary["over"]]
             if task == "C":
@@ -119,9 +133,16 @@ def panel(task, tmp):
             cost = loss(parent)
             effective, details, trials = {}, {}, {}
             for k, spec in opts.items():
+                if spec is None:
+                    effective[k] = cost
+                    continue
                 child = signals.fit(parent, t, spec)
-                m = signals.measure(child, val)
-                ok = drift.accept(task, before, m)
+                if args.v16:
+                    m, verdict = drift.select_update(task, parent, child, t, before, val)
+                    ok = verdict["passed"]
+                else:
+                    m = signals.measure(child, val)
+                    ok = drift.accept(task, before, m)
                 value = loss(child)
                 effective[k] = value if ok else cost
                 details[k] = dict(accepted=ok, loss=value, delta=drift.retry_delta(before, m))
@@ -154,7 +175,7 @@ def panel(task, tmp):
             for size in (39, 78, 60):
                 seq = np.arange(cut, min(cut+5*size, end))
                 sequence(parent, hist, seq, size, f"B-{cut}-{size}", split, cut%5)
-        if args.forward:
+        if args.forward or args.v16:
             # A contiguous future history simulates arrival in a new regime.
             # Stop before the final 390 rows reserved for evaluation.
             for cut in range(320, 1201, 55):
@@ -207,7 +228,7 @@ def select():
     for r in samples:
         obs = r["obs"]
         group = "retry" if "failed" in obs else "update" if obs["signal"] == "update" else "start"
-        if args.forward and r["split"] == "train" and group == "start":
+        if (args.forward or args.v16) and r["split"] == "train" and group == "start":
             # Prevent a weak initial classifier or readout on a very short prefix
             # from dominating the transfer policy. Never change a winner label.
             if r["label"] != {"A":"A0","B":"A2","C":"A7"}[r["task"]]:
@@ -221,6 +242,8 @@ def select():
              if split == "train" else dict(start=1, update=6 if task == "B" else 12, retry=2)[group])
         if args.horizon:
             n = dict(start=16, update=96, retry=24)[group]
+        if args.v16 and split == "train":
+            n = dict(start=12, update=32 if task == "B" else 96, retry=16)[group]
         # Preserve method diversity without duplicating rare states.
         if split == "train":
             bins = defaultdict(list)
@@ -245,14 +268,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--v16", action="store_true", help="compact selector and v16 acceptance")
     parser.add_argument("--forward", action="store_true", help="include disjoint forward B histories")
     parser.add_argument("--horizon", action="store_true", help="two-block C labels, reuse guard A/B")
     args = parser.parse_args()
+    if args.v16 and (args.forward or args.horizon):
+        parser.error("use --v16 by itself")
     if args.horizon:
         args.forward = True
     dest = args.output
     dest.mkdir(parents=True, exist_ok=False, mode=0o700)
-    archive = ROOT/"dist/lora_ver14.zip"
+    archive = ROOT/"dist"/("lora_ver16.zip" if args.v16 else "lora_ver14.zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("archive mismatch")
@@ -270,7 +296,7 @@ if __name__ == "__main__":
     rows = select()
     meta = dest/"meta.json"
     meta.write_text(json.dumps(rows, ensure_ascii=False, allow_nan=False))
-    audit = dict(policy="lora_ver14", sha256=sha256(meta.read_bytes()).hexdigest(), archive=digest,
+    audit = dict(policy=archive.stem, sha256=sha256(meta.read_bytes()).hexdigest(), archive=digest,
                  data={k:sha256((args.data/k/"public/train.jsonl").read_bytes()).hexdigest() for k in "ABC"},
                  train=sum(r["split"] == "train" for r in rows), dev=sum(r["split"] == "dev" for r in rows))
     (dest/"audit.json").write_text(json.dumps(audit))

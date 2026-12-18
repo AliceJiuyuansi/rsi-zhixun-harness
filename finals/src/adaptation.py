@@ -67,6 +67,10 @@ def calibrate(task, head, train, spec):
     if engine:
         local["method"] = spec["method"]
         envelope = spec["method"] == "envelope" and stats["count"] >= 4
+        if envelope and head.get("plateau"):
+            from wear import window
+            if window(head, train, stats, power):
+                return
         local["offset"] = float(np.clip(local["offset"], -10 if envelope else -5, 5))
         # A full upward correction is evidence against a one-sided ceiling.
         if envelope and stats["residual"] < 5:
@@ -162,6 +166,9 @@ def predict(task, head, projection):
         latest = head["bank"][-1]
         older = dict(head, bank=head["bank"][:-1])
         parent = predict(task, older, projection)
+        if latest["mode"] == "window":
+            from wear import adjust
+            return adjust(projection, parent, latest).clip(0, head["max_rul"])
         fresh = p + latest["fade"]*(projection[:, 2]-p)
         proposal = fresh + latest["history"]*(parent-fresh) + latest["signed"]
         if "forecast" in latest:
@@ -172,7 +179,14 @@ def predict(task, head, projection):
         out = parent + weight*np.clip(proposal-parent, -20., 10.)
         return out.clip(0, head["max_rul"])
     delta = 0.
-    for local in head.get("bank", []):
+    bank = head.get("bank", [])
+    if any(row.get("mode") == "window" for row in bank):
+        # A shift after an accepted window starts at the actual parent.
+        # Older projections have different schemas and cannot be replayed
+        # as simple Gaussian shifts.
+        delta = predict(task, dict(head, bank=bank[:-1]), projection)-p
+        bank = bank[-1:]
+    for local in bank:
         distance = np.abs(signature-local["center"])/local["width"]
         shift = local["offset"]
         if task == "B" and "mix" in local:

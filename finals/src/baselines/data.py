@@ -155,7 +155,10 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         try:
             with np.load(cache, allow_pickle=False) as saved:
                 matrix, hashes = saved["x"], saved["hashes"]
-                if matrix.shape == (len(hashes), 136) and np.isfinite(matrix).all():
+                width = 102 if task == "classification" else 136
+                if (extend and expected_paths is not None and matrix.shape == (len(hashes), width)
+                        and hashes.ndim == 1 and hashes.dtype == np.dtype("S64")
+                        and np.isfinite(matrix).all()):
                     old = dict(zip(hashes.astype(str).tolist(), matrix))
         except (OSError, KeyError, ValueError, EOFError):
             old = {}

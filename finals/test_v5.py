@@ -70,7 +70,8 @@ def check(key, directory, checkpoints, tmp):
         np.testing.assert_allclose(loaded.predict(before), loaded.predict(after), rtol=1e-12, atol=1e-12)
     else:
         np.testing.assert_array_equal(val["x"], new_val["x"][:-1])
-    assert new_val["cache_hits"] == (48 if key == "B" else 0)
+    for split in (new_train, new_val):
+        assert split["cache_hits"] == (48 if key in ("A", "B") else 0)
     assert signals.guard(parent, parent)
     assert not signals.guard(parent, {"worst_loss": 2*parent["worst_loss"] + 1})
     assert "signal_v5" not in base.meta

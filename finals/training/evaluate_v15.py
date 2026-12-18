@@ -61,7 +61,7 @@ def run(args):
                     action = "hold"
             return {"choice": action if action in options else "hold"}
 
-        replay(args.data, "v15", args.output/"sdk", Path(temp), args.tail, choose, sparse=args.sparse)
+        replay(args.data, args.version, args.output/"sdk", Path(temp), args.tail, choose, sparse=args.sparse)
     raw = (args.output/"sdk/rounds.jsonl").read_text()
     rounds = list(map(json.loads, raw.splitlines()))
     assert len(rounds) == (10 if args.sparse else 22)
@@ -86,13 +86,16 @@ def run(args):
             assert r["outcome"] == "active_hold"
     if args.policy == "probe" and args.sparse:
         first = rounds[2]
-        assert first["choice"] == "A2" and first["outcome"] == "forward_hold"
+        assert first["choice"] == "A2" and first["completed_trial_steps"]
+        if args.version == "v15":
+            assert first["outcome"] == "forward_hold"
     print("audited", len(rounds), "rounds")
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     cli = argparse.ArgumentParser()
+    cli.add_argument("--version", choices=["v15", "v16"], default="v15")
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--sparse", action="store_true")
