@@ -163,7 +163,8 @@ def names(obs):
                        else dict(A0="shrink", A2="track"))
     else:
         mapping.update(dict(A0="thermal", A7="fusion") if obs["signal"] == "init"
-                       else dict(A0="shift", A7="envelope"))
+                       else {k: v for k, v in (("A0", "shift"), ("A7", "envelope"),
+                                                ("A2", "blend"), ("A3", "pace")) if k in obs["choices"]})
     return mapping
 
 
@@ -178,6 +179,8 @@ def transfer_messages(obs):
         # evidence is retained in the training data, not retransmitted on retry.
         guide = ("shift弱，envelope按寿命跨度及父模型残差校正。" if obs["task"] == "C" else
                  "shrink弱，track强。")
+        if "pace" in methods or "blend" in methods:
+            guide = "shift弱移，envelope局部上界，blend保留历史，pace按跨度前推。"
         system = '降RMSE。只输出{"choice":"候选名"}。' + guide
         payload = {k: obs[k] for k in ("task", "signal", "new", "recent") if k in obs}
         if "train_error" in obs:
@@ -189,6 +192,8 @@ def transfer_messages(obs):
             level, span, center, spread = obs["cohort"]
             payload["估计,跨度,温差,MAD"] = [round(level, 1), round(span, 1),
                                                 round(center, 3), round(spread, 3)]
+        if "rejected_delta" in obs:
+            payload["上个候选新旧误差变化%"] = obs["rejected_delta"]
         payload["choices"] = {k: v["strength"] if v else None for k, v in methods.items()}
     else:
         guide = {
@@ -201,7 +206,7 @@ def transfer_messages(obs):
     if "failed" in obs:
         # Never include a rejected method name in the retry vocabulary.
         remaining = [k for k, v in methods.items() if v is not None]
-        if len(remaining) == 1 and "hold" in methods:
+        if "hold" in methods:
             system = ('上个方案未通过验收。仅从choices选择降低RMSE的候选或hold保留父模型。'
                       '只输出{"choice":"方法名"}。')
         payload["retry"] = True

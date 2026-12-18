@@ -53,7 +53,7 @@ def prompt(row):
 def datum(row):
     text, pre = prompt(row)
     label = row["label"]
-    if audit["policy"] == "lora_ver10":
+    if audit["policy"] in ("lora_ver10", "lora_ver14"):
         label = s.names(row["obs"])[label]
     full = text + s.dump(dict(choice=label)) + "<|im_end|>"
     ids = tok.encode(full, add_special_tokens=False).ids
@@ -74,6 +74,13 @@ def train():
                tokenizer=digest(args.tokenizer/"tokenizer.json"), template=digest(args.tokenizer/"tokenizer_config.json"),
                input_tokens=sum(x[1] for x in data), supervised=sum(x[2] for x in data),
                policy=audit["policy"], archive=digest(ROOT/"dist"/(audit["policy"]+".zip")))
+    if audit["policy"] == "lora_ver14":
+        if cfg["archive"] != audit["archive"]:
+            raise ValueError("panel ZIP changed")
+        cfg.update(rank=args.rank, lr=args.lr, epochs=args.epochs, batch=args.batch, seed=args.seed,
+                   task="ABC", balance="deduplicated states by task, status and legal method")
+        if not (1 <= args.epochs <= 10 and 0 < args.lr <= .001 and 1 <= args.batch <= 64):
+            raise ValueError("invalid training schedule")
     if cohort:
         if cfg["archive"] != audit["archive"]:
             raise ValueError("panel ZIP changed")
@@ -100,11 +107,11 @@ def train():
         for offset in range(0, len(order), cfg["batch"]):
             idx = order[offset:offset+cfg["batch"]]
             batch = [data[i] for i in idx]
-            fb = client.forward_backward([d[0] for d in batch], "cross_entropy", auto_shift=False).result(timeout=900)
+            fb = client.forward_backward([d[0] for d in batch], "cross_entropy", auto_shift=False).result(timeout=args.step_timeout)
             supervised = sum(d[2] for d in batch)
             if fb.metrics.get("token_count") != supervised or not math.isfinite(fb.metrics["loss_mean"]):
                 raise ValueError("supervision check failed")
-            opt = client.optim_step(trio.AdamParams(learning_rate=cfg["lr"])).result(timeout=900)
+            opt = client.optim_step(trio.AdamParams(learning_rate=cfg["lr"])).result(timeout=args.step_timeout)
             append(run/"train.jsonl", dict(epoch=epoch, offset=offset, run=uid, metrics=fb.metrics,
                    ids=[subset[i]["id"] for i in idx], supervised=supervised, optim=opt.model_dump(mode="json")))
             print(epoch+1, offset, fb.metrics["loss_mean"], flush=True)
@@ -114,7 +121,7 @@ def train():
     if not any(x["path"] == path and x["checkpoint_type"] == "sampler" for x in ck["checkpoints"]):
         raise ValueError("saved URI not confirmed")
     save(run/"weights.json", dict(uri=path, run=uid, checkpoints=ck))
-    print(path, flush=True)
+    print("verified sampler", args.name, flush=True)
 
 
 def compare():
@@ -145,7 +152,7 @@ def compare():
             seq, = result.sequences
             raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
             allowed = {k: k for k in row["obs"]["choices"]}
-            if audit["policy"] == "lora_ver10":
+            if audit["policy"] in ("lora_ver10", "lora_ver14"):
                 names = s.names(row["obs"])
                 allowed = {names[k]: k for k in allowed}
             label, error = s.parse(raw, allowed)
@@ -177,6 +184,12 @@ if __name__ == "__main__":
     parser.add_argument("tokenizer", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("name")
+    parser.add_argument("--rank", type=int, choices=[8, 16, 32], default=16)
+    parser.add_argument("--lr", type=float, default=.0001)
+    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--batch", type=int, default=16)
+    parser.add_argument("--seed", type=int, default=417)
+    parser.add_argument("--step-timeout", type=int, default=900, help="maximum seconds per training operation")
     parser.add_argument("--reference", type=Path, help="private previous sampler receipt")
     parser.add_argument("--execute", action="store_true", help="start paid PyTRiO calls")
     args = parser.parse_args()
@@ -184,7 +197,7 @@ if __name__ == "__main__":
         raise ValueError("sampler name")
     run = args.output / args.name
     audit = read(args.panel/"audit.json")
-    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10")
+    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10", "lora_ver14")
     rows = read(args.panel/"meta.json")
     tok = Tokenizer.from_file(str(args.tokenizer/"tokenizer.json"))
     template = SandboxedEnvironment().from_string(read(args.tokenizer/"tokenizer_config.json")["chat_template"])

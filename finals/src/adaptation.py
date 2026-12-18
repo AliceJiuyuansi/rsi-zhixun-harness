@@ -100,6 +100,18 @@ def calibrate(task, head, train, spec):
                     local.update(signed=float(signed), target=max(0., stats["median"]-1.45*span),
                                  current_error=residual, current_over=over,
                                  mix_residual=.5*min(1., (4/mass)**2)*min(1., (.04-spread)/.02))
+        if spec["method"] in ("blend", "pace"):
+            # One selected readout. Fit on the actual parent, with no future queries.
+            residual, over = current_error(head, train)
+            span = stats["span"]
+            mass = head.get("mass", 0)+stats["count"]
+            head["mass"] = mass
+            local.update(mode=spec["method"], current_error=residual, current_over=over,
+                         fade=spec["cold"]*min(1., 4/mass), history=spec["history"],
+                         signed=float(np.clip(residual*power, -10., 10.)),
+                         width=max(.008, min(.026, 2*spread)))
+            if spec["method"] == "pace" and 1 <= span <= 24:
+                local["forecast"] = max(0., stats["median"]-1.55*span)
         # Retain a bounded, decaying correction only outside the new neighbourhood.
         head["bank"] = (head.get("bank", []) + [local])[-4:]
     else:
@@ -139,6 +151,19 @@ def predict(task, head, projection):
         weight *= np.clip((.003-signature)/.012, 0, 1)
         weight *= np.clip((signature+.045)/.015, 0, 1)
         return p + weight*np.clip(head["healthy_q98"]-p, 0, 10)
+    if task == "C" and head.get("bank") and "mode" in head["bank"][-1]:
+        latest = head["bank"][-1]
+        older = dict(head, bank=head["bank"][:-1])
+        parent = predict(task, older, projection)
+        fresh = p + latest["fade"]*(projection[:, 2]-p)
+        proposal = fresh + latest["history"]*(parent-fresh) + latest["signed"]
+        if "forecast" in latest:
+            move = np.clip(latest["forecast"]-proposal, -18., 8.)
+            proposal += .85*move
+        weight = np.clip(2.-abs(signature-latest["center"])/latest["width"], 0, 1)
+        weight *= np.clip(2.-abs(p-latest["level"])/18, 0, 1)*np.clip(p/20, 0, 1)
+        out = parent + weight*np.clip(proposal-parent, -20., 10.)
+        return out.clip(0, head["max_rul"])
     delta = 0.
     for local in head.get("bank", []):
         distance = np.abs(signature-local["center"])/local["width"]
@@ -167,7 +192,7 @@ def predict(task, head, projection):
         d = np.maximum(abs(gap)/.016 - 1, 0)
         k = np.clip((gap-.004)/.008, 0, 1)*np.exp(-.5*(d*d+((p-latest["level"])/18)**2))
         out += .9*k*np.clip(latest["downstream"]-out, -9, 0)
-    if task == "C" and "fade" in latest:
+    if task == "C" and "fade" in latest and "mode" not in latest:
         out = local_forecast(head, projection, out, latest)
     return out.clip(0, head["max_rul"])
 

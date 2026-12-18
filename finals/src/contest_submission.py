@@ -118,6 +118,17 @@ class Session:
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
+            if obs.get("failed"):
+                for prior in reversed(self.history):
+                    config = prior.get("configuration") or {}
+                    if (config.get("choice") in obs["failed"] and config.get("parent_sha256") == self.checkpoint
+                            and config.get("train_sha256") == self.report["train_sha256"]
+                            and config.get("validation_sha256") == self.report["validation_sha256"]):
+                        trial = config.get("results", {}).get(config["choice"], {}).get("val", {})
+                        delta = drift.retry_delta(parent_score, trial)
+                        if delta is not None:
+                            obs["rejected_delta"] = delta
+                            break
             if added and cached and any(opts.values()):
                 obs.update(cached.get("evidence", {}))
             if added and train is not None and train["projected"] and any(opts.values()):
@@ -199,7 +210,12 @@ class Session:
                             result["update_kind"] = "directional_forecast"
                     if self.meta["profile"] == "C":
                         local = child.meta["signal_v5"]["bank"][-1]
-                        if "signed" in local:
+                        if "mode" in local:
+                            result.update(update_kind=local["mode"],
+                                          correction={k: local[k] for k in
+                                                      ("current_error", "current_over", "signed",
+                                                       "fade", "history")})
+                        elif "signed" in local:
                             result.update(update_kind="signed_forecast",
                                           correction={k: local[k] for k in
                                                       ("current_error", "current_over", "signed",

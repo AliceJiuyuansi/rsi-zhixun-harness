@@ -1,5 +1,62 @@
 # 训练和实验记录
 
+## lora_ver14
+
+从仓库根目录开始。准备好[比赛 SDK 及 NumPy](../README.md)、解压后的官方数据 DATA、私有空目录 LOG、与 Qwen3.5-4B 匹配的分词器目录 TOK、安装好 pytrio、tokenizers、jinja2 的 Python 解释器 PT 及旧权重回执 LV4。PT 和目录使用绝对路径。模型认证通过私有环境提供。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$LOG/oracle"
+python finals/package.py all
+python finals/test_v14.py
+for action in A0 A7 A2 A3; do
+  python finals/training/replay_engines.py "$DATA" lora_ver14 --matched --stress 20 --update "$action" > "$LOG/oracle/$action.jsonl"
+done
+python finals/training/panel_v14.py "$DATA" "$LOG/panel"
+python finals/training/panel_v14.py "$DATA" "$LOG/guard" --forward
+python finals/training/panel_v14.py "$DATA" "$LOG/horizon" --horizon
+python finals/training/shield_v14.py "$LOG"
+python finals/training/retry_v14.py "$LOG"
+python finals/training/replay_transfer.py "$DATA" v14 "$LOG/fixed" --tail 390
+```
+
+以上命令只使用 CPU。以下命令在传入 `--execute` 时访问计费的模型服务。训练可去掉该开关以预检提示、掩码和 token 数量。不要将实验输出目录放入公开仓库。
+
+```sh
+train_run() {
+  "$PT" finals/training/sampler.py train "$LOG/$1" "$TOK" "$LOG" "$2" --rank "$3" --epochs "$4" --batch "$5" --seed "$6" --lr "$7" --step-timeout "${8:-900}" --execute &&
+  "$PT" finals/record_sampler.py "$LOG/$2" "$LOG/samplers" "$2"
+}
+evaluate_run() {
+  name="$1"
+  shift
+  python finals/training/evaluate_v14.py "$DATA" "$LOG/panel" "$TOK" "$PT" "$LOG/$name" "$@" --execute
+}
+mix=lv14-abc-mix-r16-e2-s417-01
+long=lv14-abc-horizon-r16-e2-s731-03
+shield=lv14-abc-shield-r16-e2-s821-04
+retry=lv14-abc-retry-r16-e1-s932-06
+train_run panel "$mix" 16 2 16 417 .00008
+train_run horizon "$long" 16 2 40 731 .00012
+train_run shield "$shield" 16 2 36 821 .00012
+train_run retry "$retry" 16 1 48 932 .00018 300
+evaluate_run base
+evaluate_run lv4 --weights "$LV4"
+evaluate_run mix --weights "$LOG/$mix/weights.json"
+evaluate_run long --weights "$LOG/$long/weights.json"
+evaluate_run safe --weights "$LOG/$shield/weights.json"
+evaluate_run retry6 --weights "$LOG/$retry/weights.json"
+python finals/training/trace_v14.py "$LOG/base" "$LOG/lv4" "$LOG/mix" "$LOG/long" "$LOG/safe" "$LOG/retry6" > "$LOG/private.csv"
+python finals/training/compare_v14.py "$LOG" base lv4 mix long safe retry6 > "$LOG/summary.csv"
+python finals/training/audit_v14.py "$LOG" panel mix "$mix"
+python finals/training/audit_v14.py "$LOG" horizon long "$long"
+python finals/training/audit_v14.py "$LOG" shield safe "$shield"
+python finals/training/audit_v14.py "$LOG" retry retry6 "$retry"
+```
+
+额外运行 `evaluate_run long-sparse --sparse --weights "$LOG/$long/weights.json"` 可检查 C 第四台 25 个等距观测的五段轨迹。替换名称和权重回执可比较其他配置。用 `evaluate_run v13-sparse --sparse --previous --weights "$LV4"` 复核旧版本。离线进程异常终止时，核实上一次请求状态后用新输出目录和 `--prior 旧目录` 复用逐条相同的已有响应。正式入口没有重放逻辑。各命令的原始结果、输入、服务回执、权重地址留在队内。数据切分、误差口径与限制见[实验报告](../records/lora_ver14.md)。
+
 ## lora_ver13
 
 从仓库根目录运行。环境见[构建说明](../README.md)。DATA 为 v4 解压根目录，LOG 为新建的队内实验目录。不要将 LOG、数据或权重加入 Git。

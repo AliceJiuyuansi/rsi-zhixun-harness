@@ -15,6 +15,15 @@ ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
                "A7": {"strength": .9, "method": "envelope"}}}
 
 
+def updates(task, head, count):
+    choices = ADAPT[task]
+    if task == "C" and head.get("revision") == 14 and head.get("consensus") and count >= 4:
+        return {**choices,
+                "A2": dict(method="blend", strength=.55, cold=.65, history=.7),
+                "A3": dict(method="pace", strength=.85, cold=.15, history=.25)}
+    return choices
+
+
 def _health(x):
     # Recent amplitude relative to healthy RMS, kurtosis and crest factor.
     return np.column_stack((x[:, 6]*x[:, 7]/np.maximum(x[:, 5], 1e-9), x[:, 2], x[:, 0]))
@@ -59,7 +68,7 @@ def _fit(parent, train, spec, half=None):
     task = parent.meta["profile"]
     child = deepcopy(parent)
     if train.get("projected"):
-        if spec not in ADAPT[task].values() or not train["new"].any():
+        if spec not in updates(task, parent.meta["signal_v5"], int(train["new"].sum())).values() or not train["new"].any():
             raise ValueError("update requires new training rows")
         head = child.meta["signal_v5"]
         if head.get("transfer") == 9:
@@ -121,7 +130,7 @@ def _fit(parent, train, spec, half=None):
     if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
         import c_inverse
         head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
-        head.update(consensus=True, revision=13, gradual=True, signed=True)
+        head.update(consensus=True, revision=14, gradual=True, signed=True)
         head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
         bias = adaptation.fit_transfer(z, x[:, 46:], y, head)
@@ -343,7 +352,7 @@ def menu(meta, train_hash, metrics, history, number, fresh_n):
     task = meta["profile"]
     head = meta.get("signal_v5", {})
     cold = not head
-    plans = PLANS[task] if cold else ADAPT[task]
+    plans = PLANS[task] if cold else updates(task, head, fresh_n)
     tried = {r["choice"] for r in history if r["train"] == train_hash
              and r.get("steps") and not r["accepted"]}
     if cold or (head["train"] != train_hash and fresh_n):
@@ -359,3 +368,11 @@ def menu(meta, train_hash, metrics, history, number, fresh_n):
     if tried:
         obs["failed"] = sorted(tried)
     return opts, obs
+
+
+
+def retry_delta(parent, trial):
+    keys = ("fresh_rmse", "historic_rmse")
+    if not all(parent.get(k, 0) > 0 and k in trial for k in keys):
+        return None
+    return [round(100*(trial[k]/parent[k]-1), 2) for k in keys]

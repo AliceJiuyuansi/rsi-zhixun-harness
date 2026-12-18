@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False):
+def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=False, alternate=False, update_key=None):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -81,7 +81,10 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                             probe = deepcopy(head)
                             if "bank" in probe:
                                 probe["bank"][-1].pop("downstream", None)
-                                probe["bank"][-1].pop("fade", None)
+                                if "mode" in probe["bank"][-1]:
+                                    probe["bank"].pop()
+                                else:
+                                    probe["bank"][-1].pop("fade", None)
                             reference = drift.corrected(dict(profile="C", signal_v5=probe), frozen)
                         rates.append(float(np.mean(abs(prediction-reference) > 1.e-7)))
                     scores.append(float(np.sqrt(np.mean((prediction-y[block])**2))))
@@ -98,7 +101,10 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                     digest = hashlib.sha256(b"".join(raw[i] for i in added)).hexdigest()
                     update = TrainingSplit(projected=True, x=features(added), y=y[added],
                                            new=np.ones(len(added), bool), sha256=digest)
-                    trial = signals.fit(active, update, drift.ADAPT["C"][action])
+                    plans = (drift.updates("C", active.meta["signal_v5"], len(added))
+                             if hasattr(drift, "updates") else drift.ADAPT["C"])
+                    chosen = update_key or action
+                    trial = signals.fit(active, update, plans[chosen])
                     if matched:
                         # Counterfactuals never affect which branch is advanced.
                         future = np.array_split(rows, 5)[stage+1]
@@ -106,8 +112,8 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                             error = candidate.predict(original["x"][future])-y[future]
                             return float(np.mean(error**2))
                         menu = {"hold": loss(active)}
-                        for key, spec in drift.ADAPT["C"].items():
-                            alt = trial if key == action else signals.fit(active, update, spec)
+                        for key, spec in plans.items():
+                            alt = trial if key == chosen else signals.fit(active, update, spec)
                             accepted = drift.accept("C", signals.measure(active, check), signals.measure(alt, check))
                             menu[key] = loss(alt) if accepted else menu["hold"]
                         alternatives.append(menu)
@@ -117,14 +123,14 @@ def replay(root, tmp, action, stress=0, skip=0., *, strategy="release", matched=
                         active = trial
                         adopted.append(stage+1)
                 yield dict(fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted,
-                           skip=skip, bias=bias, rates=rates, alternatives=alternatives, strategy=strategy)
+                           skip=skip, update=chosen, bias=bias, rates=rates, alternatives=alternatives, strategy=strategy)
 
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12", "lora_ver13", "lora_ver14"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
@@ -133,10 +139,11 @@ if __name__ == "__main__":
     parser.add_argument("--strategy", default="release",
                         choices=["release", "thermal", "thermal_fade", "signed", "signed_fade", "transfer"])
     parser.add_argument("--alternate", action="store_true", help="intermediate offsets and new seeds")
+    parser.add_argument("--update", choices=["A0", "A2", "A3", "A7"])
     args = parser.parse_args()
     if args.alternate and not args.matched:
         parser.error("alternate requires matched mode")
-    if args.matched and args.version not in ("lora_ver12", "lora_ver13"):
+    if args.matched and args.version not in ("lora_ver12", "lora_ver13", "lora_ver14"):
         parser.error("matched mode requires ver12 or ver13")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -146,5 +153,5 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate):
+        for result in replay(args.data, Path(td), args.action, args.stress, args.skip, strategy=args.strategy, matched=args.matched, alternate=args.alternate, update_key=args.update):
             print(json.dumps(dict(result, sha256=digest), allow_nan=False))

@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v13": {"B": "A2", "C": "A7"},
+POLICIES = {"v14": {"B": "A2", "C": "A7"},
+            "v13": {"B": "A2", "C": "A7"},
             "v12": {"B": "A2", "C": "A7"},
             "v11": {"B": "A2", "C": "A7"},
             "v10": {"B": "A2", "C": "A7"},
@@ -28,7 +29,7 @@ def append(path, item):
         print(json.dumps(item, allow_nan=False), file=f)
 
 
-def replay(data, policy, output, tmp, tail=390):
+def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
     archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
     if policy.startswith("v7"):
         archive = "lora_ver7.zip"
@@ -36,7 +37,7 @@ def replay(data, policy, output, tmp, tail=390):
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13"):
+    if policy in ("v10", "v11", "v12", "v13", "v14"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -55,13 +56,30 @@ def replay(data, policy, output, tmp, tail=390):
     from baselines.train import metrics, train_run
     from replay_host import LocalRun
 
-    for task, size in (("C", 63), ("B", tail)):
+    if callback is not None and not sparse:
+        work = tmp/"A"
+        work.mkdir()
+        source = data/"A/public"
+        train, val = source/"train.jsonl", source/"validation.jsonl"
+        train_run(str(data/"A/baselines/configs/A.json"), train, val, work/"fit")
+        host = LocalRun(work, "A", policy, work/"fit/checkpoint.npz", train, val)
+        for _ in range(2):
+            rec = host.step(callback)["configuration"]
+            assert len(host.queries) == 1 and len(host.candidates) <= 1 and rec["state_saved"]
+            append(output/"rounds.jsonl", rec)
+        model = Model.load(host.parent)
+        test = read_dataset(val, "classification", model.meta["classes"], extend=True)
+        append(output/"scores.jsonl", dict(task="A", stage=1, n=len(test["y"]), **metrics(model, test)))
+    tasks = [("C", 63)] if sparse else [("C", 63), ("B", tail)]
+    for task, size in tasks:
         work = tmp/task
         work.mkdir()
         source = data/task/"public"
         raw = (source/"train.jsonl").read_bytes().splitlines(keepends=True)
         holdout = raw[-size:]
-        chunks = np.array_split(np.arange(size), 5)
+        if sparse:
+            holdout = [holdout[i] for i in np.linspace(0, size-1, 25).round().astype(int)]
+        chunks = np.array_split(np.arange(len(holdout)), 5)
         train, val = work/"train.jsonl", work/"validation.jsonl"
         train.write_bytes(b"".join(raw[:-size]))
         val.write_bytes((source/"validation.jsonl").read_bytes())
@@ -72,9 +90,11 @@ def replay(data, policy, output, tmp, tail=390):
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
+                if task == "C" and obs["signal"] == "update":
+                    obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
                 action = "A8" if "A8" in menu else next(iter(menu))
@@ -88,7 +108,7 @@ def replay(data, policy, output, tmp, tail=390):
                         (fv if pos % 5 == 0 else ft).write(holdout[row])
             for retry in range(2):
                 start = time.process_time()
-                rec = host.step(choose)["configuration"]
+                rec = host.step(callback or choose)["configuration"]
                 cpu = time.process_time()-start
                 assert len(host.queries) == 1 and len(host.candidates) <= 1 and rec["state_saved"]
                 assert rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold"}
@@ -102,6 +122,10 @@ def replay(data, policy, output, tmp, tail=390):
             result = metrics(Model.load(host.parent), read_dataset(future, "regression", [], extend=True))
             append(output/"scores.jsonl", dict(task=task, stage=index+1, n=len(block), **result))
             print(task, index+1, result)
+        if callback is not None:
+            future.write_bytes(b"".join(holdout))
+            final = metrics(Model.load(host.parent), read_dataset(future, "regression", [], extend=True))
+            append(output/"last.jsonl", dict(task=task, n=len(holdout), **final))
 
 
 if __name__ == "__main__":
