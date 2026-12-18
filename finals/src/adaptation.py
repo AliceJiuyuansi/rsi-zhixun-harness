@@ -44,7 +44,7 @@ def summary(head, train):
     if not isinstance(train, TrainingSplit) or not train["projected"] or not train["new"].any():
         raise ValueError("new training projections required")
     mask = train["new"]
-    p, signature = train["x"][mask].T
+    p, signature = train["x"][mask, :2].T
     y = train["y"][mask]
     p = reference(head, p)
     center, level = np.median(signature), np.median(p)
@@ -84,6 +84,8 @@ def calibrate(task, head, train, spec):
                 and (stats["residual"] < 0 or mixed) and 1 <= stats["span"] <= 24
                 and spread <= .015):
             local.update(forecast=max(0., stats["median"]-stats["span"]), width=.0065)
+            if envelope and head.get("consensus") and stats["residual"] < 0 and stats["over"] >= .75:
+                local["downstream"] = max(0., stats["median"] - 1.35*stats["span"])
         # Retain a bounded, decaying correction only outside the new neighbourhood.
         head["bank"] = (head.get("bank", []) + [local])[-4:]
     else:
@@ -99,10 +101,20 @@ def calibrate(task, head, train, spec):
     head["train"] = train["sha256"]
 
 
+def cold_consensus(head, p, signature, thermal, initial):
+    """Disagreement between thermal and gas estimates gates a bounded MLP correction."""
+    lift = predict("C", head, np.column_stack((p, signature))) - p
+    weight = np.clip((thermal-p)/2, 0, 1)*np.clip((p-42)/16, 0, 1)
+    weight *= np.clip((.006-signature)/.01, 0, 1)
+    return (p + .35*weight*np.clip(initial-p, -32, 0) + .4*(1-weight)*lift).clip(0, head["max_rul"])
+
+
 def predict(task, head, projection):
-    raw, signature = projection.T
+    raw, signature = projection[:, :2].T
     p = reference(head, raw)
     if task == "C" and "healthy_q98" in head and not head.get("bank"):
+        if projection.shape[1] == 3:
+            return projection[:, 2].copy()
         # Sensor inversion saturates at high health. A bounded train-tail
         # estimate is used only until local evidence has been accepted.
         weight = np.clip((p-56)/9, 0, 1)*np.clip((72-p)/6, 0, 1)
@@ -129,7 +141,15 @@ def predict(task, head, projection):
         if task == "C":
             k *= np.clip(p/18, 0, 1)
         delta = .5*(1-k)*delta + k*shift
-    return (p+delta).clip(0, head["max_rul"])
+    out = p + delta
+    # Only the latest release may extend the correction beyond the core.
+    latest = head.get("bank", [])[-1] if head.get("bank") else {}
+    if task == "C" and "downstream" in latest:
+        gap = latest["center"] - signature
+        d = np.maximum(abs(gap)/.016 - 1, 0)
+        k = np.clip((gap-.004)/.008, 0, 1)*np.exp(-.5*(d*d+((p-latest["level"])/18)**2))
+        out += .9*k*np.clip(latest["downstream"]-out, -9, 0)
+    return out.clip(0, head["max_rul"])
 
 
 def describe(stats):

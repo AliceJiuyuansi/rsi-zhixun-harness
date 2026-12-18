@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action, stress=0):
+def replay(root, tmp, action, stress=0, skip=0.):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -46,6 +46,7 @@ def replay(root, tmp, action, stress=0):
         if initial["rmse"] >= before["rmse"] or not signals.guard(before, initial):
             raise ValueError("first candidate failed acceptance")
         v = drift.project(model, val["x"])
+        held = held[round(len(held)*skip):]
         schedules = [(held, 0), (held[np.linspace(0, len(held)-1, 25).round().astype(int)], 0)]
         # Perturb the sampling phase and validation position without changing the fitted parent.
         for rep in range(stress):
@@ -84,9 +85,11 @@ def replay(root, tmp, action, stress=0):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11", "lora_ver12"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
+    parser.add_argument("--skip", type=float, default=0., choices=[0., .1, .2, .3, .4],
+                        help="omit a fraction of the held trajectory before sampling")
     args = parser.parse_args()
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -96,5 +99,5 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action, args.stress):
-            print(json.dumps(dict(result, sha256=digest), allow_nan=False))
+        for result in replay(args.data, Path(td), args.action, args.stress, args.skip):
+            print(json.dumps(dict(result, sha256=digest, skip=args.skip), allow_nan=False))

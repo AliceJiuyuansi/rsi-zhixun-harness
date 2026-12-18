@@ -118,11 +118,15 @@ class Session:
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
+            if added and cached and any(opts.values()):
+                obs.update(cached.get("evidence", {}))
             if added and train is not None and train["projected"] and any(opts.values()):
                 stats = adaptation.summary(self.meta["signal_v5"], train)
                 obs["train_error"] = [stats["residual"], stats["over"]]
                 if self.meta["profile"] == "C":
                     obs["cohort"] = adaptation.describe(stats)
+            if added and any(opts.values()):
+                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort") if k in obs}
         if self.metric == "macro_f1" and self.before == 1.0:
             opts = {"A8": None}
         if list(opts) == ["A8"]:
@@ -190,11 +194,13 @@ class Session:
                         result["update_kind"] = "bearing_forecast"
                     if measured.get("cohort_forecast"):
                         result["update_kind"] = "cohort_forecast"
+                        if "downstream" in child.meta["signal_v5"]["bank"][-1]:
+                            result["update_kind"] = "directional_forecast"
                 if thermal and "inverse_c" in child.meta["signal_v5"]:
                     # One condition solve plus one precision solve per RUL support value.
                     result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
                     result["steps"] += result["inverse_steps"] + 1  # support SVD
-                    result["update_kind"] = "thermal_gas_support"
+                    result["update_kind"] = "thermal_gas_consensus"
                 d.encode(result)
             self.results[key] = result
             self.report["gain_vs_parent"] = result["gain"]
@@ -358,6 +364,8 @@ class Session:
         receipt = dict(policy=d.VERSION, new_train=self.report.get("new_train", 0), checkpoint=selected.get("sha256", self.checkpoint),
                        train=self.report["train_sha256"], val=self.report["validation_sha256"],
                        val_n=self.report["val_n"], metrics=selected.get("val", self.report["parent_metrics"]))
+        if key == "P" and getattr(self, "evidence", None):
+            receipt["evidence"] = self.evidence
         receipt["sizes"] = dict(train=Path(self.rnd.data.train_path).stat().st_size,
                                 val=Path(self.rnd.data.validation_path).stat().st_size)
         (self.state / "measured.json").write_text(d.encode(receipt), encoding="utf-8")

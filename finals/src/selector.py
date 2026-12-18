@@ -169,26 +169,39 @@ def names(obs):
 
 def transfer_messages(obs):
     named = names(obs)
+    methods = {named[k]: v for k, v in obs["choices"].items()}
     if obs["signal"] == "hold":
-        system = '只输出{"choice":"hold"}，无新增可训练方案。'
+        system = '无可训练项，只输出{"choice":"hold"}'
+        payload = dict(task=obs["task"], signal="hold", choices=methods)
+    elif obs["signal"] == "update" and obs["task"] in ("B", "C"):
+        # The whitelist carries method names and strengths. Full precision
+        # evidence is retained in the training data, not retransmitted on retry.
+        guide = ("shift弱，envelope按跨度温差预测。" if obs["task"] == "C" else
+                 "shrink弱，track强。")
+        system = '降RMSE。只输出{"choice":"候选名"}。' + guide
+        payload = {k: obs[k] for k in ("task", "signal", "new", "recent") if k in obs}
+        if "train_error" in obs:
+            payload["真减估,高估率"] = [round(x, 2) for x in obs["train_error"]]
+        if "cohort" in obs:
+            level, span, center, spread = obs["cohort"]
+            payload["估计,跨度,温差,MAD"] = [round(level, 1), round(span, 1),
+                                                round(center, 3), round(spread, 3)]
+        payload["choices"] = {k: v["strength"] if v else None for k, v in methods.items()}
     else:
         guide = {
             "A": "提高F1，阵列为各类召回率。ridge越小正则越弱。",
-            "B": ("降低跨工况RMSE。spectral频带回归，forward额外用训练集内部前向验证校正长期偏差。"
-                  if obs["signal"] == "init" else
-                  "降低下一批RMSE。shrink较弱，track较强，均按新增训练偏差校正，稳定批次结合寿命跨度预测。"),
-            "C": ("降低新发动机RMSE。thermal双温度模型，fusion增加气路、分布外保护和健康段寿命估计。"
-                  if obs["signal"] == "init" else
-                  "降低下一批寿命RMSE。shift弱平移，envelope按相似信号和寿命跨度预测退化。"),
+            "B": "降低跨工况RMSE。spectral频带回归，forward额外用训练集内部前向验证校正长期偏差。",
+            "C": "降低RMSE。thermal双温度，fusion结合气路和父网络校正分歧。",
         }
         system = '只输出{"choice":"方法名"}，只从choices选一项。' + guide[obs["task"]]
-        if "train_error" in obs:
-            system += "train_error为新增训练中位真值减估计、预测偏高比例。"
-        if "cohort" in obs:
-            system += "cohort为预测中位数、寿命跨度、温差信号中位数和绝对中位差。"
-    payload = dict(obs, choices={named[k]: v for k, v in obs["choices"].items()})
+        payload = dict(obs, choices=methods)
     if "failed" in obs:
-        payload["failed"] = [named[k] for k in obs["failed"]]
+        # Never include a rejected method name in the retry vocabulary.
+        remaining = [k for k, v in methods.items() if v is not None]
+        if len(remaining) == 1 and "hold" in methods:
+            system = ('上个方案未通过验收。仅从choices选择降低RMSE的候选或hold保留父模型。'
+                      '只输出{"choice":"方法名"}。')
+        payload["retry"] = True
     return [dict(role="system", content=system), dict(role="user", content=dump(payload))]
 
 

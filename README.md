@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver11**。B 用新增训练批次估计寿命变化，C 在高寿命区间加强对混合偏差的判断。A 沿用原方案。[实验与局限](finals/records/lora_ver11.md) · [ver10 对照](finals/records/lora_ver10.md)。旧版对照和新版本均可直接从 main 构建。以下为前期比赛资料，旧推荐版本和环境不适用于本次现场赛。
+当前版本为 **lora_ver12**。C 根据温度、气路与初始网络之间的分歧调整寿命预测。新增多种观测起点对照，完整起点有回退。[复现与实验记录](finals/records/lora_ver12.md) · [ver11 对照](finals/records/lora_ver11.md)。旧版对照和新版本均可直接从 main 构建。以下为前期比赛资料，旧推荐版本和环境不适用于本次现场赛。
 
 ## 前期比赛记录
 

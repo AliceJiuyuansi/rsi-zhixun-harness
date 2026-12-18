@@ -121,6 +121,7 @@ def _fit(parent, train, spec, half=None):
     if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
         import c_inverse
         head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
+        head["consensus"] = True
         head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
     if half is not None:
@@ -144,7 +145,7 @@ def _thermal_blend(thermal, signature, prior, initial, mix):
 
 
 def project(model, x):
-    """These two numbers depend only on the input and the frozen training model."""
+    """Frozen reference and signature, plus a cold-only forecast for C fusion."""
     head, task = model.meta["signal_v5"], model.meta["profile"]
     if "inverse_c" in head:
         import c_inverse
@@ -163,9 +164,16 @@ def project(model, x):
         out = _thermal_blend(out, signature, np.maximum(0, logits[:, 0]*scale+bias),
                              np.maximum(0, initial*scale+bias), head["spec"]["mlp"])
         if "inverse_c" in head:
-            out = c_inverse.predict(head["inverse_c"], x[:, 46:], out.clip(0, head["max_rul"]))
+            thermal = out.clip(0, head["max_rul"])
+            out = c_inverse.predict(head["inverse_c"], x[:, 46:], thermal)
             if "support" in head:
-                out = adaptation.transport(head, x[:, 46:], out, np.maximum(0, initial*scale+bias))
+                prior = np.maximum(0, initial*scale+bias)
+                out = adaptation.transport(head, x[:, 46:], out, prior)
+                if head.get("consensus"):
+                    # Projections are cached across updates. The cold column
+                    # must remain identical even after the bank is populated.
+                    cold = adaptation.cold_consensus(dict(head, bank=[]), out, signature, thermal, prior)
+                    return np.column_stack((out, signature, cold))
     else:
         out = (z @ head["weights"] + head["bias"]).clip(0, head["max_rul"])
         severity = np.max(_health(x)/head["threshold"], axis=1)
@@ -203,7 +211,7 @@ def predict(model, x):
     return corrected(model.meta, project(model, x))
 
 
-def _lookup(path, anchor):
+def _lookup(path, anchor, width=2):
     if not anchor or not path.is_file() or path.stat().st_size > 4*1024**2:
         return {}, set(), None
     try:
@@ -211,7 +219,7 @@ def _lookup(path, anchor):
             if f["anchor"].item() != anchor:
                 return {}, set(), None
             keys, values, flags = f["keys"], f["values"], f["new"]
-            if (keys.dtype != np.dtype("V16") or values.shape != (len(keys), 2)
+            if (keys.dtype != np.dtype("V16") or values.shape != (len(keys), width)
                     or flags.shape != (len(keys),) or not np.isfinite(values).all()):
                 return {}, set(), None
             return dict(zip(keys.tolist(), values)), set(keys[flags].tolist()), f["digest"].item()
@@ -228,7 +236,7 @@ def splits(model, data, state):
         stats = dict(gram=np.zeros((26, 26)), rhs=np.zeros((26, 2)))
     def load(name, path, fit_stats=None):
         file = state / (name+"-projection.npz")
-        old, prior, digest = _lookup(file, anchor)
+        old, prior, digest = _lookup(file, anchor, 3 if meta.get("signal_v5", {}).get("consensus") else 2)
         projection = dict(lookup=old, model=model if anchor else None)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
         keys = projection["keys"]

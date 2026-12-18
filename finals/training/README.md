@@ -1,5 +1,27 @@
 # 训练和实验记录
 
+## lora_ver12
+
+在仓库根目录设置 DATA 和 LOG，分别指向 v4 数据根目录和新建的私有实验目录。每个进程解压一个指定散列的 ZIP。以下脚本使用固定主动作，真实推理对照单独记录。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$LOG"
+python finals/package.py all
+for v in 11 12; do
+  for s in 0 .1 .2 .3 .4; do
+    python finals/training/replay_engines.py "$DATA" "lora_ver$v" --stress 20 --skip "$s" > "$LOG/engine-$v-$s.jsonl"
+  done
+  for n in 390 780; do
+    python finals/training/replay_transfer.py "$DATA" "v$v" "$LOG/sdk$v-$n" --tail "$n"
+  done
+done
+python finals/training/compare_origins.py "$LOG"
+```
+
+skip 仅改变训练文件中留出轨迹的观测起点。原始留出机的所有行都排除在起始拟合之外。汇总脚本核对版本、样本数及配对位置，每个起点使用 4 台 ×（1 组等距 + 20 组扰动）。schedule 0 另作全长对照，不参与 25 点汇总。详见[发布实验](../records/lora_ver12.md)。
+
 ## lora_ver11
 
 从根目录使用 v4 数据和私有输出目录。以下命令按固定动作验证，可与[实验记录](../records/lora_ver11.md)对照。单独启动进程以隔离不同版本的导入。没有远程模型调用。
