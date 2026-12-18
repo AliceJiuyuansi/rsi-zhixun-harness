@@ -52,7 +52,10 @@ def prompt(row):
 
 def datum(row):
     text, pre = prompt(row)
-    full = text + s.dump(dict(choice=row["label"])) + "<|im_end|>"
+    label = row["label"]
+    if audit["policy"] == "lora_ver10":
+        label = s.names(row["obs"])[label]
+    full = text + s.dump(dict(choice=label)) + "<|im_end|>"
     ids = tok.encode(full, add_special_tokens=False).ids
     if ids[:len(pre)] != pre or len(ids) > 2048:
         raise ValueError("unexpected template")
@@ -64,12 +67,17 @@ def datum(row):
 def train():
     subset = [r for r in rows if r["split"] == "train"]
     data = [datum(row) for row in subset]
+    cohort = audit["policy"] == "lora_ver10"
     transfer = audit["policy"] == "lora_ver6"
     cfg = dict(model=MODEL, rank=16, seed=417, lr=0.0001, epochs=2 if transfer else 3, batch=16 if transfer else 8,
-               task="BC" if transfer else "all", ids=[r["id"] for r in subset], source=audit["sha256"],
+               task="C" if cohort else ("BC" if transfer else "all"), ids=[r["id"] for r in subset], source=audit["sha256"],
                tokenizer=digest(args.tokenizer/"tokenizer.json"), template=digest(args.tokenizer/"tokenizer_config.json"),
                input_tokens=sum(x[1] for x in data), supervised=sum(x[2] for x in data),
                policy=audit["policy"], archive=digest(ROOT/"dist"/(audit["policy"]+".zip")))
+    if cohort:
+        if cfg["archive"] != audit["archive"]:
+            raise ValueError("panel ZIP changed")
+        cfg.update(balance="equal counts by effective winner", lr=.00005)
     print(len(data), cfg["input_tokens"], cfg["supervised"], flush=True)
     if not args.execute:
         return
@@ -81,8 +89,15 @@ def train():
     save(run/"run.json", dict(run=uid))
     for epoch in range(cfg["epochs"]):
         order = list(range(len(data)))
-        random.Random(cfg["seed"]+epoch).shuffle(order)
-        for offset in range(0, len(data), cfg["batch"]):
+        rng = random.Random(cfg["seed"]+epoch)
+        if cohort:
+            groups = [[i for i, r in enumerate(subset) if r["label"] == key] for key in ("A0", "A7")]
+            size = min(map(len, groups))
+            if not size:
+                raise ValueError("both actions required")
+            order = [i for group in groups for i in rng.sample(group, size)]
+        rng.shuffle(order)
+        for offset in range(0, len(order), cfg["batch"]):
             idx = order[offset:offset+cfg["batch"]]
             batch = [data[i] for i in idx]
             fb = client.forward_backward([d[0] for d in batch], "cross_entropy", auto_shift=False).result(timeout=900)
@@ -111,7 +126,10 @@ def compare():
     if not args.execute:
         return
     service = trio.ServiceClient()
-    for name, path in [("base", None), ("sampler", read(run/"weights.json")["uri"])]:
+    models = [("base", None), ("sampler", read(run/"weights.json")["uri"])]
+    if args.reference:
+        models.append(("reference", read(args.reference)["uri"]))
+    for name, path in models:
         out = run/(name+".jsonl")
         prior = {r["id"]:r["prompt"] for r in map(json.loads,out.read_text().splitlines())} if out.exists() else {}
         if any(r["id"] in prior and prior[r["id"]] != r["prompt"] for r in dev):
@@ -126,7 +144,12 @@ def compare():
                 max_tokens=40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
             seq, = result.sequences
             raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
-            choice, error = s.parse(raw, row["obs"]["choices"])
+            allowed = {k: k for k in row["obs"]["choices"]}
+            if audit["policy"] == "lora_ver10":
+                names = s.names(row["obs"])
+                allowed = {names[k]: k for k in allowed}
+            label, error = s.parse(raw, allowed)
+            choice = allowed.get(label, "A0")
             if error and "signal" in row["obs"]:
                 choice = next(iter(row["obs"]["choices"]))
             elif error and row["task"] == "C":
@@ -154,13 +177,14 @@ if __name__ == "__main__":
     parser.add_argument("tokenizer", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("name")
+    parser.add_argument("--reference", type=Path, help="private previous sampler receipt")
     parser.add_argument("--execute", action="store_true", help="start paid PyTRiO calls")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9-]{3,60}",args.name):
         raise ValueError("sampler name")
     run = args.output / args.name
     audit = read(args.panel/"audit.json")
-    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6")
+    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10")
     rows = read(args.panel/"meta.json")
     tok = Tokenizer.from_file(str(args.tokenizer/"tokenizer.json"))
     template = SandboxedEnvironment().from_string(read(args.tokenizer/"tokenizer_config.json")["chat_template"])

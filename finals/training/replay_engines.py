@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def replay(root, tmp, action):
+def replay(root, tmp, action, stress=0):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -46,7 +46,13 @@ def replay(root, tmp, action):
         if initial["rmse"] >= before["rmse"] or not signals.guard(before, initial):
             raise ValueError("first candidate failed acceptance")
         v = drift.project(model, val["x"])
-        for rows in (held, held[np.linspace(0, len(held)-1, 25).round().astype(int)]):
+        schedules = [(held, 0), (held[np.linspace(0, len(held)-1, 25).round().astype(int)], 0)]
+        # Perturb the sampling phase and validation position without changing the fitted parent.
+        for rep in range(stress):
+            rng = np.random.default_rng(137+100*index+rep)
+            sampled = np.array([rng.choice(group) for group in np.array_split(held, 25)])
+            schedules.append((sampled, rep % 5))
+        for schedule, (rows, offset) in enumerate(schedules):
             active = model
             xv, yv = v, val["y"]
             scores, adopted = [], []
@@ -56,7 +62,7 @@ def replay(root, tmp, action):
                 if stage == 4:
                     break
                 # Release after scoring, keeping each fifth observation for assessment.
-                mask = np.arange(len(block)) % 5 == 0
+                mask = np.arange(len(block)) % 5 == offset
                 fresh, added = block[mask], block[~mask]
                 def features(ids):
                     return drift.project(model, original["x"][ids])
@@ -72,14 +78,15 @@ def replay(root, tmp, action):
                         else drift.gate(a, b) and signals.guard(a, b)):
                     active = trial
                     adopted.append(stage+1)
-            yield dict(fold=index, count=len(rows), action=action, rmse=scores, adopted_after=adopted)
+            yield dict(fold=index, schedule=schedule, offset=offset, count=len(rows), action=action, rmse=scores, adopted_after=adopted)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
+    parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     args = parser.parse_args()
     archive = ROOT/"dist"/(args.version+".zip")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -89,5 +96,5 @@ if __name__ == "__main__":
         with ZipFile(archive) as z:
             z.extractall(td)
         sys.path.insert(0, str(Path(td)/"src"))
-        for result in replay(args.data, Path(td), args.action):
+        for result in replay(args.data, Path(td), args.action, args.stress):
             print(json.dumps(dict(result, sha256=digest), allow_nan=False))

@@ -177,13 +177,15 @@ def transfer_messages(obs):
             "B": ("降低跨工况RMSE。spectral频带回归，forward额外用训练集内部前向验证校正长期偏差。"
                   if obs["signal"] == "init" else
                   "降低RMSE。shrink弱校正，track强跟踪新增训练偏差。"),
-            "C": ("降低新发动机RMSE。thermal双温度模型，fusion增加气路和分布外保护。"
+            "C": ("降低新发动机RMSE。thermal双温度模型，fusion增加气路、分布外保护和健康段寿命估计。"
                   if obs["signal"] == "init" else
-                  "降低下一批寿命RMSE。shift弱平移，envelope适合持续退化和高估，按相近信号限制高寿命预测。"),
+                  "降低下一批寿命RMSE。shift弱平移，envelope按相似信号和寿命跨度预测退化。"),
         }
         system = '只输出{"choice":"方法名"}，只从choices选一项。' + guide[obs["task"]]
         if "train_error" in obs:
             system += "train_error为新增训练中位真值减估计、预测偏高比例。"
+        if "cohort" in obs:
+            system += "cohort为预测中位数、寿命跨度、温差信号中位数和绝对中位差。"
     payload = dict(obs, choices={named[k]: v for k, v in obs["choices"].items()})
     if "failed" in obs:
         payload["failed"] = [named[k] for k in obs["failed"]]

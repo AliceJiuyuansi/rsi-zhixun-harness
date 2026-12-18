@@ -50,7 +50,8 @@ def summary(head, train):
     center, level = np.median(signature), np.median(p)
     return dict(center=float(center), level=float(level), spread=float(np.median(abs(signature-center))),
                 mad=float(np.median(abs(p-level))), residual=float(np.median(y-p)),
-                over=float(np.mean(p > y)), q25=float(np.quantile(y, .25)), count=len(y))
+                over=float(np.mean(p > y)), median=float(np.median(y)),
+                span=float(2*(np.quantile(y, .75)-np.quantile(y, .25))), q25=float(np.quantile(y, .25)), count=len(y))
 
 
 def calibrate(task, head, train, spec):
@@ -69,6 +70,12 @@ def calibrate(task, head, train, spec):
         # A full upward correction is evidence against a one-sided ceiling.
         if envelope and stats["residual"] < 5:
             local["upper"] = stats["q25"]
+        # Estimate a cohort span from training labels alone. No row index,
+        # future observations, validation labels or persistent sample identifiers.
+        if (envelope and "healthy_q98" in head and stats["level"] > 45
+                and stats["residual"] < 0 and 1 <= stats["span"] <= 24
+                and spread <= .015):
+            local.update(forecast=max(0., stats["median"]-stats["span"]), width=.0065)
         # Retain a bounded, decaying correction only outside the new neighbourhood.
         head["bank"] = (head.get("bank", []) + [local])[-4:]
     else:
@@ -79,6 +86,13 @@ def calibrate(task, head, train, spec):
 def predict(task, head, projection):
     raw, signature = projection.T
     p = reference(head, raw)
+    if task == "C" and "healthy_q98" in head and not head.get("bank"):
+        # Sensor inversion saturates at high health. A bounded train-tail
+        # estimate is used only until local evidence has been accepted.
+        weight = np.clip((p-56)/9, 0, 1)*np.clip((72-p)/6, 0, 1)
+        weight *= np.clip((.003-signature)/.012, 0, 1)
+        weight *= np.clip((signature+.045)/.015, 0, 1)
+        return p + weight*np.clip(head["healthy_q98"]-p, 0, 10)
     delta = 0.
     for local in head.get("bank", []):
         distance = np.abs(signature-local["center"])/local["width"]
@@ -90,8 +104,15 @@ def predict(task, head, projection):
             if "upper" in local:
                 limit = -np.clip(p-local["upper"], 0, 10)
                 shift += fade*np.minimum(limit-shift, 0.)
+            if "forecast" in local:
+                projected = np.clip(local["forecast"]-p, -12, 0)
+                shift += .9*np.clip((p-26)/17, 0, 1)*np.minimum(projected-shift, 0.)
         k = np.exp(-.5*(distance**2 + ((p-local["level"])/max(local["radius"], 1e-9))**2))
         if task == "C":
             k *= np.clip(p/18, 0, 1)
         delta = .5*(1-k)*delta + k*shift
     return (p+delta).clip(0, head["max_rul"])
+
+
+def describe(stats):
+    return [stats[k] for k in ("level", "span", "center", "spread")]

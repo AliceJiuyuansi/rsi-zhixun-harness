@@ -1,12 +1,14 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver9](records/lora_ver9.md) 在 lab60_bgas 基础上分离初始估计、跨轮校正与验收。A 采用相对频谱，B 保留训练集内部前向偏差，C 检查气路偏离并更新局部寿命上界。模型在方法名白名单中选择，历史动作编号仅用于内部对照。离线改善伴随部分阶段回退和额外计算开销。
+当前发布 [lora_ver10](records/lora_ver10.md) 针对 C 的前两段，加入健康阶段寿命估计和按新增训练样本寿命跨度计算的前瞻校正。见[回放与 PyTRiO 训练步骤](training/README.md)。实际提交需单独选择与训练记录相符的持久化权重。
+
+[lora_ver9](records/lora_ver9.md) 在 lab60_bgas 基础上分离初始估计、跨轮校正与验收。A 采用相对频谱，B 保留训练集内部前向偏差，C 检查气路偏离并更新局部寿命上界。模型在方法名白名单中选择，历史动作编号仅用于内部对照。离线改善伴随部分阶段回退和额外计算开销。
 
 组合实验 `lab60_bgas` 和 `lab60_brisk` 分别把 `lab60_f50` 的 B 初始校正与 `lab60_gas`、`lab60_risk` 的 C 气路估计配对。见[组合实验记录](records/lab60_combo.md)。运行 `python finals/test_combo.py` 对照独立模型，运行 `python finals/test_field_gas.py` 检查气路异常回退。
 
 早期单因素实验以 `lora_ver8` 为基准，分别构建 `lab60_risk`、`lab60_gas`、`lab60_f50`。各包的源文件以 [packages.json](packages.json) 同名条目为准。运行 `python finals/package.py all` 后在 `finals/dist` 执行 `sha256sum --check ../SHA256SUMS`。三项实验共用 [lv4 微调记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。具体改动和验证限制见[单因素实验记录](records/lab60_field.md)。
 
-当前开发版本为 [lora_ver9](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver10](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
 [lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
 
@@ -22,6 +24,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver10` | C 健康阶段先验、训练批次寿命跨度与有条件的前瞻校正 |
 | `lora_ver9` | 相对频谱、持续前向校正、气路分布保护、局部上界与分任务验收 |
 | `lab60_bgas`、`lab60_brisk`、`lab60_f50`、`lab60_gas`、`lab60_risk`、`lab60_guarded` | 队内历史对照，按原标签校验值复现 |
 | `lora_ver8` | C 增加起点网络保护和有条件的局部下调。压缩仅保留动作的输入 |
@@ -63,7 +66,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver9
+python finals/package.py lora_ver10
+python finals/test_v10.py
 python finals/test_v9.py
 python finals/test_v8.py
 python finals/test_v6.py /path/to/v4

@@ -1,5 +1,31 @@
 # 训练和实验记录
 
+## lora_ver10
+
+从仓库根目录执行。DATA 为 v4 数据根目录，LOG 为新的私有实验目录。回放只在训练文件中切分待预测的序列，官方验证只作评估和候选选择。每台另外生成 15 组扰动抽样，按 25 个区间各取 1 点，每段用于验收的样本在五个位置间轮换。以下命令使用固定动作。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python finals/package.py all
+for v in 9 10; do
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --stress 15 > "$LOG/perturb$v.jsonl"
+  python finals/training/replay_transfer.py "$DATA" "v$v" "$LOG/sdk$v"
+done
+python finals/training/cohort_panel.py "$DATA" "$LOG/panel"
+```
+
+仅 C 的新增训练样本决策用于本次 SFT。保留 panel 原目录，供检查点登记时重建训练批次。下方涉及付费调用，TOKENIZER 为同型号的本地分词器目录，PREVIOUS 为含 uri 字段的原 Sampler 私有回执，NAME 必须是本次新分配的实验名。SDK 认证使用本地配置。公开仓库不保存私有回执。
+
+```sh
+python finals/training/sampler.py train "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME" --execute
+python finals/record_sampler.py "$LOG/$NAME" "$LOG/samplers" "$NAME"
+python finals/training/sampler.py compare "$LOG/panel" "$TOKENIZER" "$LOG" "$NAME" --reference "$PREVIOUS" --execute
+python finals/training/compare_cohorts.py "$LOG/panel" "$LOG/$NAME"
+```
+
+配对比较按面板提示摘要验证输入，使用验收后的下一窗口 RMSE。各窗口权重相同，窗口可能重叠。该诊断与整条轨迹逐段部署的口径不同。见[实验报告](../records/lora_ver10.md)。
+
 ## lora_ver9
 
 从仓库根目录运行。DATA 指向官方 v4 数据目录，LOG 为私有空目录。以下命令独立加载两版 ZIP，不需要调用模型服务。B、C 每段两轮的脚本动作优先选 A2、A7，遇到拒绝优先保留，否则使用菜单剩余项。逐台留出只执行一次 A7 更新。真实 Sampler 与固定动作回放分开记录。见[版本报告](../records/lora_ver9.md)。

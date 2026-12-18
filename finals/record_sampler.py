@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import random
 import shutil
 from tempfile import TemporaryDirectory
 from datetime import datetime, timezone
@@ -46,7 +47,28 @@ def register(rest, receipts, archive, label, record_url=None):
         steps = [json.loads(s) for s in (folder / "train.jsonl").read_text().splitlines() if s.strip()]
         if not steps or any(x["run"] != uid for x in steps):
             raise ValueError("training trace mismatch")
-        if sum(x["supervised"] for x in steps) != config["supervised"] * config["epochs"]:
+        if config.get("policy") == "lora_ver10" and config.get("balance"):
+            # The panel size is not the number of examples sampled per epoch.
+            # Reconstruct every balanced batch and check against the service trace.
+            panel = receipts.parent/"panel"/"meta.json"
+            if digest(panel) != config["source"]:
+                raise ValueError("training panel checksum mismatch")
+            rows = [r for r in read(panel) if r["split"] == "train"]
+            if [r["id"] for r in rows] != config["ids"]:
+                raise ValueError("training ids mismatch")
+            expected = []
+            for epoch in range(config["epochs"]):
+                rng = random.Random(config["seed"]+epoch)
+                groups = [[i for i, r in enumerate(rows) if r["label"] == key] for key in ("A0", "A7")]
+                size = min(map(len, groups))
+                order = [i for group in groups for i in rng.sample(group, size)]
+                rng.shuffle(order)
+                for j in range(0, len(order), config["batch"]):
+                    expected.append((epoch, j, [rows[i]["id"] for i in order[j:j+config["batch"]]]))
+            if ([(x["epoch"], x["offset"], x["ids"]) for x in steps] != expected or
+                    any(x["supervised"] <= 0 or x["supervised"] != x["metrics"]["token_count"] for x in steps)):
+                raise ValueError("incomplete balanced training trace")
+        elif sum(x["supervised"] for x in steps) != config["supervised"] * config["epochs"]:
             raise ValueError("incomplete training trace")
         def match(data):
             item, = [x for x in data["checkpoints"] if x["path"] == uri and x["checkpoint_type"] == "sampler"]

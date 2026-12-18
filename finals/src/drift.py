@@ -121,6 +121,7 @@ def _fit(parent, train, spec, half=None):
     if task == "C" and spec == PLANS["C"]["A7"] and x[:, 46:].any(axis=1).all():
         import c_inverse
         head["inverse_c"] = c_inverse.fit(x[:, 46:], train["condition"], y)
+        head["healthy_q98"] = float(np.quantile(y, .98))
         head["support"] = adaptation.fit_support(x[:, 46:], head["inverse_c"])
     if half is not None:
         head["forward_half"] = half
@@ -268,6 +269,9 @@ def measure(model, val):
     result["rul_rmse"] = [rmse(g) for g in groups]
     result["worst_loss"] = max(result["rul_rmse"])
     recent = val["new"]
+    head = model.meta["signal_v5"]
+    if head.get("bank") and "forecast" in head["bank"][-1]:
+        result["cohort_forecast"] = True
     if recent.any() and not recent.all():
         result.update(fresh_rmse=rmse(recent), historic_rmse=rmse(~recent), fresh_n=int(recent.sum()))
     return result
@@ -297,6 +301,16 @@ def accept(task, parent, child):
         return gate(parent, child) and guard(parent, child)
     # One or two labels give a noisy estimate of the next cohort. Bound the
     # trade on three independent slices and require an actual predictive change.
+    if child.get("cohort_forecast"):
+        # The newest validation slice describes the past cohort, not its successor.
+        # Keep the tighter historical bound for a forward-looking adjustment.
+        cap = max(2.5*parent["fresh_rmse"], 4*parent["historic_rmse"])
+        if (child["rmse"] != parent["rmse"]
+                and child["historic_rmse"] <= 1.025*parent["historic_rmse"]
+                and child["rmse"] <= 1.15*parent["rmse"]
+                and child["fresh_rmse"] <= cap
+                and child["worst_loss"] <= 1.22*parent["worst_loss"]):
+            return True
     limit = max(2*parent["fresh_rmse"], 2.5*parent["historic_rmse"])
     return (child["rmse"] != parent["rmse"]
             and child["historic_rmse"] <= 1.04*parent["historic_rmse"]

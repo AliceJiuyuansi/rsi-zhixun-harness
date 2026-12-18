@@ -121,6 +121,8 @@ class Session:
             if added and train is not None and train["projected"] and any(opts.values()):
                 stats = adaptation.summary(self.meta["signal_v5"], train)
                 obs["train_error"] = [stats["residual"], stats["over"]]
+                if self.meta["profile"] == "C":
+                    obs["cohort"] = adaptation.describe(stats)
         if self.metric == "macro_f1" and self.before == 1.0:
             opts = {"A8": None}
         if list(opts) == ["A8"]:
@@ -184,6 +186,8 @@ class Session:
                               gain=self.gain(value))
                 if update:
                     result["update_kind"] = opts[key].get("method", "anchored_shift")
+                    if measured.get("cohort_forecast"):
+                        result["update_kind"] = "cohort_forecast"
                 if thermal and "inverse_c" in child.meta["signal_v5"]:
                     # One condition solve plus one precision solve per RUL support value.
                     result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
