@@ -176,7 +176,7 @@ def transfer_messages(obs):
             "A": "提高F1，阵列为各类召回率。ridge越小正则越弱。",
             "B": ("降低跨工况RMSE。spectral频带回归，forward额外用训练集内部前向验证校正长期偏差。"
                   if obs["signal"] == "init" else
-                  "降低RMSE。shrink弱校正，track强跟踪新增训练偏差。"),
+                  "降低下一批RMSE。shrink较弱，track较强，均按新增训练偏差校正，稳定批次结合寿命跨度预测。"),
             "C": ("降低新发动机RMSE。thermal双温度模型，fusion增加气路、分布外保护和健康段寿命估计。"
                   if obs["signal"] == "init" else
                   "降低下一批寿命RMSE。shift弱平移，envelope按相似信号和寿命跨度预测退化。"),

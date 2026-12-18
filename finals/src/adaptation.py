@@ -72,13 +72,29 @@ def calibrate(task, head, train, spec):
             local["upper"] = stats["q25"]
         # Estimate a cohort span from training labels alone. No row index,
         # future observations, validation labels or persistent sample identifiers.
-        if (envelope and "healthy_q98" in head and stats["level"] > 45
-                and stats["residual"] < 0 and 1 <= stats["span"] <= 24
+        # Even a weak shift can leave a large systematic high bias. Allow
+        # a localized forecast only with enough consistent training evidence.
+        persistent = (spec["method"] == "shift" and stats["count"] >= 4
+                      and stats["over"] >= .9 and stats["residual"] < -10)
+        # At saturation the median bias can flip sign across small samples.
+        # Require some overestimates before acting on mixed evidence.
+        mixed = (envelope and stats["level"] > 58 and stats["residual"] < 5
+                 and stats["over"] >= .25)
+        if ((envelope or persistent) and "healthy_q98" in head and stats["level"] > 45
+                and (stats["residual"] < 0 or mixed) and 1 <= stats["span"] <= 24
                 and spread <= .015):
             local.update(forecast=max(0., stats["median"]-stats["span"]), width=.0065)
         # Retain a bounded, decaying correction only outside the new neighbourhood.
         head["bank"] = (head.get("bank", []) + [local])[-4:]
     else:
+        # Estimate the next cohort only from the newly released training
+        # targets. Suppress extrapolation on short or heterogeneous batches.
+        life = head["max_rul"]
+        if (stats["count"] >= 24 and 0 < stats["span"] <= .16*life
+                and spread <= .035 and stats["level"] > 0):
+            local.update(radius=max(.22*life, 2.5*stats["mad"]),
+                         target=max(0., stats["median"]-.7*stats["span"]),
+                         mix=.65*min(1., stats["level"]/(.08*life)))
         head["bank"] = [local]
     head["train"] = train["sha256"]
 
@@ -97,6 +113,8 @@ def predict(task, head, projection):
     for local in head.get("bank", []):
         distance = np.abs(signature-local["center"])/local["width"]
         shift = local["offset"]
+        if task == "B" and "mix" in local:
+            shift = shift + local["mix"]*(local["target"]-p-shift)
         if task == "C":
             distance = np.maximum(distance-1., 0.)
             fade = np.clip((p-20)/18, 0, 1)

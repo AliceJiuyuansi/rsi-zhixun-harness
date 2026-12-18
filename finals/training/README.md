@@ -1,5 +1,27 @@
 # 训练和实验记录
 
+## lora_ver11
+
+从根目录使用 v4 数据和私有输出目录。以下命令按固定动作验证，可与[实验记录](../records/lora_ver11.md)对照。单独启动进程以隔离不同版本的导入。没有远程模型调用。
+
+```sh
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$LOG"
+python finals/package.py all
+for v in 10 11; do
+  for a in A2 A0; do
+    python finals/training/replay_bearings.py "$DATA" "lora_ver$v" --action "$a" > "$LOG/b$v-$a.jsonl"
+  done
+  python finals/training/replay_engines.py "$DATA" "lora_ver$v" --stress 50 > "$LOG/stress$v.jsonl"
+  for n in 390 780; do
+    python finals/training/replay_transfer.py "$DATA" "v$v" "$LOG/sdk$v-$n" --tail "$n"
+  done
+done
+```
+
+B 的滚动窗口按 extra 分组，逐窗口、逐偏移、逐阶段等权合并均方误差再开方。检查 initial_pass 以区分有条件的增量对照与真实首轮验收。C 的 schedule 0 和 1 对应完整和等距轨迹，2–16 为原 15 组扰动，17–51 为新增 35 组扰动。完整轨迹要按每段的实际样本数加权。SDK 回放每段两轮，若主动作不再可用，按菜单回退。真实权重回放以持久化 Sampler 返回的合法动作替换固定选择，保留每次输入、原始决定、审核和最终采用记录。私有日志及绑定信息不随代码分发。
+
 ## lora_ver10
 
 从仓库根目录执行。DATA 为 v4 数据根目录，LOG 为新的私有实验目录。回放只在训练文件中切分待预测的序列，官方验证只作评估和候选选择。每台另外生成 15 组扰动抽样，按 25 个区间各取 1 点，每段用于验收的样本在五个位置间轮换。以下命令使用固定动作。

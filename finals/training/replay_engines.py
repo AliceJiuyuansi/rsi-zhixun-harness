@@ -84,7 +84,7 @@ def replay(root, tmp, action, stress=0):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("data", type=Path)
-    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10"])
+    parser.add_argument("version", choices=["lora_ver7", "lora_ver8", "lab60_bgas", "lora_ver9", "lora_ver10", "lora_ver11"])
     parser.add_argument("--action", default="A7", choices=["A0", "A7"])
     parser.add_argument("--stress", type=int, default=0, help="additional jittered schedules per engine")
     args = parser.parse_args()

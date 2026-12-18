@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v10": {"B": "A2", "C": "A7"},
+POLICIES = {"v11": {"B": "A2", "C": "A7"},
+            "v10": {"B": "A2", "C": "A7"},
             "bgas": {"B": "A2", "C": "A7"}, "v9": {"B": "A2", "C": "A7"},
             "v8": {"B": "A2", "C": "A7"}, "v8-light": {"B": "A2", "C": "A0"},
             "v7": {"B": "A2", "C": "A7"}, "v7-light": {"B": "A2", "C": "A0"},
@@ -33,8 +34,8 @@ def replay(data, policy, output, tmp, tail=390):
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy == "v10":
-        archive = "lora_ver10.zip"
+    if policy in ("v10", "v11"):
+        archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if f"{digest}  {archive}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
@@ -69,7 +70,7 @@ def replay(data, policy, output, tmp, tail=390):
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 action = selector.names(obs).get(action, "hold")

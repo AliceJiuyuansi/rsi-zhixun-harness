@@ -186,6 +186,8 @@ class Session:
                               gain=self.gain(value))
                 if update:
                     result["update_kind"] = opts[key].get("method", "anchored_shift")
+                    if measured.get("bearing_forecast"):
+                        result["update_kind"] = "bearing_forecast"
                     if measured.get("cohort_forecast"):
                         result["update_kind"] = "cohort_forecast"
                 if thermal and "inverse_c" in child.meta["signal_v5"]:

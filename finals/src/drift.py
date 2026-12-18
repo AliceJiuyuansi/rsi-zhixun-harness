@@ -10,7 +10,7 @@ from baselines.data import read_dataset
 from evidence import TrainingSplit, _regression
 from signals import PLANS, WIDTH
 
-ADAPT = {"B": {"A0": {"strength": .5}, "A2": {"strength": .9}},
+ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
          "C": {"A0": {"strength": .45, "method": "shift"},
                "A7": {"strength": .9, "method": "envelope"}}}
 
@@ -272,6 +272,8 @@ def measure(model, val):
     head = model.meta["signal_v5"]
     if head.get("bank") and "forecast" in head["bank"][-1]:
         result["cohort_forecast"] = True
+    if head.get("bank") and "mix" in head["bank"][-1]:
+        result["bearing_forecast"] = True
     if recent.any() and not recent.all():
         result.update(fresh_rmse=rmse(recent), historic_rmse=rmse(~recent), fresh_n=int(recent.sum()))
     return result
@@ -296,7 +298,11 @@ def accept(task, parent, child):
         recovery = (child["fresh_rmse"] < .8*parent["fresh_rmse"]
                     and child["historic_rmse"] <= 1.001*parent["historic_rmse"]
                     and child["rmse"] <= 1.001*parent["rmse"])
-        return (gate(parent, child) or recovery) and guard(parent, child)
+        forecast = (child.get("bearing_forecast", False)
+                    and child["fresh_rmse"] < .85*parent["fresh_rmse"]
+                    and all(child[k] <= 1.005*parent[k]
+                            for k in ("rmse", "historic_rmse", "worst_loss")))
+        return (gate(parent, child) or recovery or forecast) and guard(parent, child)
     if task != "C" or not 0 < parent.get("fresh_n", 0) <= 4:
         return gate(parent, child) and guard(parent, child)
     # One or two labels give a noisy estimate of the next cohort. Bound the
