@@ -2,6 +2,22 @@
 
 当前发布 [lora_ver26](records/lora_ver26.md)。仅改 C，加入冻结的官方起点专家、低磨损校正与高磨损局部更新。继续使用 [ver25 的持久化 Sampler](records/lv25-abc-types-r16-e5-s2525.md)。见[构建与复现实验](training/README.md)。
 
+## 现场赛目录速查
+
+| 想找的内容 | 从仓库根目录进入 | 用途 |
+|---|---|---|
+| 参赛入口 | [finals/src/contest_submission.py](src/contest_submission.py) | 训练、验收和预测 |
+| 当前算法 | [finals/src](src/) | 信号解码、任务策略和模型更新 |
+| 实验流程 | [finals/training](training/README.md) | 训练、设备留出、回放、消融与复核命令 |
+| 实验结论 | [finals/records](records/) | `lora_verN.md` 记录代码版本，`lv*.md` 记录微调任务。多个版本可沿用同一权重 |
+| 历史实现 | [finals/variants](variants/) | 重建旧包时使用的版本专用文件 |
+| 构建与校验 | [packages.json](packages.json)、[package.py](package.py)、[SHA256SUMS](SHA256SUMS) | 版本到源码的映射、打包命令和发布校验值。生成的 ZIP 在 `finals/dist/` |
+| 版本进度 | [docs/status.md](../docs/status.md) | 各阶段的设计选择与验证结论 |
+
+现场赛开发从 `finals/` 进入。仓库根目录另有选拔赛源码和交付资料。查旧版时先按[版本名](#选择版本)定位报告，再按报告中的微调编号核对训练记录。数据、SDK、模型、原始日志、权重路径和认证信息保存在仓库之外。
+
+## 历史发布与实验
+
 [lora_ver25](records/lora_ver25.md)。A 在验证满分时只需补验追加样本，B 保留原算法，C 先做气路分型，再校准对应的设备退化状态。使用[本版微调记录](records/lv25-abc-types-r16-e5-s2525.md)对应的持久化 Sampler。见[构建与复现实验](training/README.md)。
 
 [lora_ver24](records/lora_ver24.md)。C 从传感器估计磨损，随训练数据释放更新设备寿命分布。A、B 的算法和动作接口保持原样。请选择本版本报告指定的新 LoRA，参见[训练及复核步骤](training/README.md)。
@@ -38,8 +54,6 @@
 
 早期单因素实验以 `lora_ver8` 为基准，分别构建 `lab60_risk`、`lab60_gas`、`lab60_f50`。各包的源文件以 [packages.json](packages.json) 同名条目为准。运行 `python finals/package.py all` 后在 `finals/dist` 执行 `sha256sum --check ../SHA256SUMS`。三项实验共用 [lv4 微调记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。具体改动和验证限制见[单因素实验记录](records/lab60_field.md)。
 
-当前开发版本为 [lora_ver25](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
-
 [lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
 
 [lora_ver7 实验记录](records/lora_ver7.md) · C 的工况修正与受限校正。使用[已登记的持久化权重](records/lv4-abc-cmix-r16-e3-s417-01.md)。
@@ -54,6 +68,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver26` | C 冻结官方起点、低磨损校正与高磨损局部验收，沿用 ver25 选择器 |
 | `lora_ver25` | A 增量验证，C 工况分型、独立退化状态和前向验收，新训练动作选择器 |
 | `lora_ver24` | C 气路响应、群体寿命反演、在线估计设备退化速率，重新训练动作选择器 |
 | `lora_ver23` | C 寿命归一化与短期校准，长期模型分开验收 |
@@ -111,7 +126,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver25
+python finals/package.py lora_ver26
+python finals/test_v26.py
 python finals/test_v25.py
 python finals/test_v25_a.py
 python finals/test_v24.py
