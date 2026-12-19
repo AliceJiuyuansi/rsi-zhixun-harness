@@ -11,17 +11,17 @@ from report_v17 import lines, load, usage, fingerprint, digest
 from replay_transfer import ROOT
 
 
-def compare(folder):
+def compare(folder, versions=(20, 21)):
     result = {}
     with (folder/"paired.csv").open("w", newline="") as f:
         pairs = csv.writer(f)
         pairs.writerow(["group", "fold", "skip", "schedule", "offset", "count",
-                        *[f"v{v}_S{i}" for v in (20, 21) for i in range(1, 6)], "change_mse"])
+                        *[f"v{v}_S{i}" for v in versions for i in range(1, 6)], "change_mse"])
         for group, n in (("primary", 420), ("cautious", 420), ("confirm", 420),
                          ("irregular", 160), ("retention", 220)):
             first = 2 if group == "irregular" else 1
             a, b = [[r for r in read(folder/"eval"/f"{v}-{group}.jsonl", v) if r["schedule"] >= first]
-                    for v in (20, 21)]
+                    for v in versions]
             if len(a) != n or list(map(key, a)) != list(map(key, b)):
                 raise ValueError(f"misaligned schedules for {group}")
             changes = []
@@ -35,7 +35,7 @@ def compare(folder):
                                         for i in range(4)],
                             omit_device=[summarize([r for r in rows if r["fold"] != i])["pooled"]
                                          for i in range(4)])
-            result[group] = dict(v20=scores(a), v21=scores(b),
+            result[group] = dict(**{f"v{versions[0]}": scores(a), f"v{versions[1]}": scores(b)},
                                  better=int(np.sum(np.array(changes) < -1.e-8)),
                                  worse=int(np.sum(np.array(changes) > 1.e-8)))
     return result
@@ -74,8 +74,10 @@ if __name__ == "__main__":
     cli = ArgumentParser()
     for k in ("folder", "previous", "weights"):
         cli.add_argument(k, type=Path)
+    cli.add_argument("--v22", action="store_true", help="compare v21 and v22")
     args = cli.parse_args()
-    for name, result in [("paired", compare(args.folder)),
-                         ("scorecard", dict(v20=audit(args.previous, args.weights, 20),
-                                            v21=audit(args.folder, args.weights, 21)))]:
+    old, new = (21, 22) if args.v22 else (20, 21)
+    for name, result in [("paired", compare(args.folder, (old, new))),
+                         ("scorecard", {f"v{old}": audit(args.previous, args.weights, old),
+                                        f"v{new}": audit(args.folder, args.weights, new)})]:
         (args.folder/(name+".json")).write_text(json.dumps(result, allow_nan=False, indent=2)+"\n")

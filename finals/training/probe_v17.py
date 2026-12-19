@@ -69,7 +69,7 @@ if __name__ == "__main__":
     for key in ("weights", "tokenizer", "python"):
         parser.add_argument("--"+key, required=True)
     parser.add_argument("--execute",action="store_true",required=True)
-    parser.add_argument("--version", choices=["17", "18", "19", "20", "21"], default="17")
+    parser.add_argument("--version", choices=["17", "18", "19", "20", "21", "22"], default="17")
     args = parser.parse_args()
     args.policy = "live"
     args.output.mkdir(parents=True,exist_ok=False)

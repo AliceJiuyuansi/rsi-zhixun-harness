@@ -1,5 +1,70 @@
 # 训练和实验记录
 
+## lora_ver22
+
+[验证结果与限制](../records/lora_ver22.md) · [沿用的权重记录](../records/lv20-abc-life-r16-e3-s1220.md)。在仓库根目录用 Bash 运行。DATA 为 v4 数据目录，CHECKPOINTS 为官方 CPU 起点目录，LOG 为新建的私有实验目录。冻结时仅用剩余训练设备拟合，单独保留内部验收行。公开验证设备作为独立评估项，不参与校准。两种日程的序号仅用于离线复现。各次采样都来自同一小组设备。
+
+```bash
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG/eval"
+python finals/package.py all
+(cd finals/dist && sha256sum --check ../SHA256SUMS)
+python finals/test_v22.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+for v in 21 22; do
+  run_cohort() {
+    python finals/training/replay_engines.py "$DATA" "lora_ver$v" --matched "$@"
+  }
+  run_cohort --stress 20 > "$LOG/eval/$v-primary.jsonl"
+  run_cohort --stress 20 --action A5 > "$LOG/eval/$v-cautious.jsonl"
+  run_cohort --stress 20 --alternate --seed-base 32027 > "$LOG/eval/$v-confirm.jsonl"
+  run_cohort --stress 8 --irregular --seed-base 72413 > "$LOG/eval/$v-irregular.jsonl"
+  run_cohort --stress 10 --alternate --seed-base 108037 --final-audit > "$LOG/eval/$v-retention.jsonl"
+done
+for a in A5 A7; do
+  for v in 21 22; do
+    python finals/training/transfer_v22.py "$DATA" lora_ver$v --action "$a" > "$LOG/public-$v-$a.json"
+  done
+  for pair in unseen:271822 fresh:162791 extra:260731 robust:102721 blocks:7683199 sealed:9413765 lock:6335209; do
+    name=${pair%:*}
+    seed=${pair#*:}
+    options=()
+    tool=finals/training/unseen_v22.py
+    case "$name" in
+      robust) tool=finals/training/robust_v21.py ;;
+      blocks|sealed|lock) tool=finals/training/robust_v21.py; options=(--blocks) ;;
+    esac
+    for v in 21 22; do
+      python "$tool" "$DATA" lora_ver$v --seed "$seed" --action "$a" "${options[@]}" > "$LOG/$name-$v-$a.jsonl"
+    done
+    python "$tool" "${options[@]}" --compare "$LOG/$name-21-$a.jsonl" "$LOG/$name-22-$a.jsonl" > "$LOG/$name-$a.json"
+  done
+done
+```
+
+真实推理会产生费用。PT 指向已认证的 PyTRiO Python，TOK 是配套分词器目录。V20 和 V21 分别指向私有的历史实验目录。无原始权重回执时只做离线实验。汇总脚本会读取 V21 已完成的真实调用，并检查每条调用是否与 ZIP、提示及绑定一致。
+
+```bash
+W="$V20/lv20-abc-life-r16-e3-s1220/weights.json"
+args=(--weights "$W" --tokenizer "$TOK" --python "$PT" --execute)
+python finals/training/evaluate_v15.py "$DATA" "$LOG/fleet" --version v22 --policy live "${args[@]}"
+python finals/training/evaluate_v15.py "$DATA" "$LOG/fleet-sparse" --version v22 --policy live --sparse "${args[@]}"
+python finals/training/audit_v15.py --v22 "$W" "$LOG/fleet" "$LOG/fleet-sparse" "$LOG/fleet-trace.csv" > "$LOG/fleet-sdk.json"
+python finals/training/probe_v17.py "$DATA" "$CHECKPOINTS" "$LOG/initial" --version 22 "${args[@]}"
+python finals/training/bench_a_v17.py "$DATA" "$LOG/a-22" 22 "${args[@]}"
+python finals/training/report_v21.py "$LOG" "$V21" "$W" --v22
+python finals/training/brief_sdk_v21.py "$DATA" "$LOG/brief-v22" "$W" "$TOK" "$PT" v22 --execute
+for v in 21 22; do
+  for i in 0 1 2 3; do
+    python finals/training/brief_sdk_v21.py "$DATA" "$LOG/live-folds/v$v-$i" "$W" "$TOK" "$PT" "v$v" --device "$i" --execute
+  done
+done
+python finals/training/audit_folds_v22.py "$LOG/live-folds" "$W" > "$LOG/live-folds.json"
+python "$PT" -B finals/training/retry_v22.py "$V20/risk" "$TOK" "$W" "$LOG/retry.jsonl" --execute > "$LOG/retry-summary.json"
+```
+
 ## lora_ver21
 
 [实验报告](../records/lora_ver21.md)与[原权重训练记录](../records/lv20-abc-life-r16-e3-s1220.md)。本版不产生新权重。以下命令在仓库根目录执行。DATA、CHECKPOINTS 分别为 v4 数据与 CPU 起点目录，LOG 为一个新的私有目录。不要把源码目录加到 PYTHONPATH，避免加载其他版本的模块。离线验收与真实采样分开运行。

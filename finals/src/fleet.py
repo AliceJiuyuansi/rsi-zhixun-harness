@@ -98,7 +98,14 @@ def adjust(head, projection, original):
     # still support a bounded downward adjustment above the cohort target.
     pressure = b["consistent"]*_clip(-b["error"]/spread)*_clip((original-target)/spread)
     drift = np.maximum(drift, .65*pressure)
-    mix = .85*near*local["gain"]*np.maximum(advance, drift)
+    trust = local["gain"]*np.maximum(advance, drift)
+    if head.get("cold_readout") and local["center"] < 0:
+        # A temporary forecast can use observed progress independently of
+        # the persistent gain. Require both clocks after underprediction.
+        progress = (b["centre"]-cold)/b["stride"]
+        evidence = _clip(advance+progress) if b["error"] < 0 else advance*_clip(progress)
+        trust = np.maximum(trust, evidence)
+    mix = .85*near*trust
     return (original+mix*np.clip(estimate-original, -spread, spread)).clip(0., head["max_rul"])
 
 

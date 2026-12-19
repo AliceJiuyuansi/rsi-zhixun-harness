@@ -76,12 +76,12 @@ def states(panel, archive):
     return chosen
 
 
-def contextual(messages):
+def contextual(messages, brief=BRIEF):
     copy = deepcopy(messages)
     if copy[0]["role"] == "system":
-        copy[0]["content"] = BRIEF + "\n\n" + copy[0]["content"]
+        copy[0]["content"] = brief + "\n\n" + copy[0]["content"]
     else:
-        copy.insert(0, {"role": "system", "content": BRIEF})
+        copy.insert(0, {"role": "system", "content": brief})
     return copy
 
 
@@ -121,7 +121,7 @@ def measure(args, jobs, releases):
         text = template.render(messages=job["messages"], add_generation_prompt=True, enable_thinking=False)
         ids = tokenizer.encode(text, add_special_tokens=False).ids
         result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=trio.SamplingParams(
-            max_tokens=10 if job["version"] == 21 else 40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
+            max_tokens=job.get("budget", 10 if job["version"] == 21 else 40), temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
         seq, = result.sequences
         raw = seq.text if seq.text is not None else tokenizer.decode(seq.tokens)
         selector = releases[job["version"]][0]
@@ -134,9 +134,9 @@ def measure(args, jobs, releases):
         yield from pool.map(infer, jobs)
 
 
-def summary(results):
+def summary(results, versions=(20, 21)):
     report = {}
-    for version in (20, 21):
+    for version in versions:
         group = [r for r in results if r["version"] == version]
         metrics = {}
         for arm in ("plain", "brief"):

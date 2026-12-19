@@ -198,7 +198,7 @@ def compare(paths):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path, nargs="?")
-    cli.add_argument("version", choices=["lora_ver20", "lora_ver21"], nargs="?")
+    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22"], nargs="?")
     cli.add_argument("--root", type=Path, default=ROOT, help="finals directory containing SHA256SUMS and dist/")
     cli.add_argument("--action", choices=["A7", "A5"], default="A7")
     cli.add_argument("--blocks", action="store_true", help="12 random contiguous support intervals per fold")

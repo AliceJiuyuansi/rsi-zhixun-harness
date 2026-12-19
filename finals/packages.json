@@ -1,5 +1,5 @@
 {
-  "lora_ver21": {
+  "lora_ver22": {
     "src/ims.py": "src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
@@ -22,6 +22,29 @@
     "src/kinetics.py": "src/kinetics.py",
     "src/trajectory.py": "src/trajectory.py"
   },
+  "lora_ver21": {
+    "src/ims.py": "src/ims.py",
+    "src/c_inverse.py": "src/c_inverse.py",
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver21/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "variants/lora_ver21/src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/signals.py": "src/signals.py",
+    "src/drift.py": "variants/lora_ver21/src/drift.py",
+    "src/adaptation.py": "src/adaptation.py",
+    "src/forward_gate.py": "src/forward_gate.py",
+    "src/wear.py": "src/wear.py",
+    "src/cold_start.py": "src/cold_start.py",
+    "src/fleet.py": "variants/lora_ver21/src/fleet.py",
+    "src/routing.py": "variants/lora_ver21/src/routing.py",
+    "src/kinetics.py": "src/kinetics.py",
+    "src/trajectory.py": "variants/lora_ver21/src/trajectory.py"
+  },
   "lora_ver20": {
     "src/ims.py": "src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
@@ -41,7 +64,7 @@
     "src/wear.py": "src/wear.py",
     "src/cold_start.py": "src/cold_start.py",
     "src/fleet.py": "variants/lora_ver20/src/fleet.py",
-    "src/routing.py": "src/routing.py",
+    "src/routing.py": "variants/lora_ver21/src/routing.py",
     "src/kinetics.py": "variants/lora_ver20/src/kinetics.py"
   },
   "lora_ver19": {

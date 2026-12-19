@@ -247,7 +247,7 @@ def transfer_messages(obs):
                 body["x"] = [round(obs["val"], 3)] + obs.get("fleet", [])
                 if task == "A":
                     body["x"] += [None if a is None else round(a, 2) for a in obs["recall"]]
-        if obs.get("robust") and task == "C" and kind != "hold":
+        if obs.get("robust") and (task == "C" or (task == "B" and "retry" in body)) and kind != "hold":
             body.pop("rule")
             body["reply"] = "选一个候选英文名。只写名字，不要分析或解释。"
         return [dict(role="user", content=dump(body))]
@@ -311,7 +311,8 @@ def choose(rnd, obs, calls):
 
     msg = transfer_messages(obs) if "signal" in obs else messages(obs)
     start = time.monotonic()
-    budget = 10 if obs.get("robust") and obs["task"] == "C" else 40
+    short = obs.get("task") == "C" or (obs.get("task") == "B" and bool(obs.get("failed")))
+    budget = 10 if obs.get("robust") and short else 40
     reply = rnd.model(msg, max_tokens=min(budget, rnd.max_output_tokens), temperature=0, enable_thinking=False)
     raw = reply.text
     mapping = {k: k for k in obs["choices"]}

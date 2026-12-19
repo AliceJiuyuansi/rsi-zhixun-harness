@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v21": {"B":"A2", "C":"A7"},
+POLICIES = {"v22": {"B":"A2", "C":"A7"},
+            "v21": {"B":"A2", "C":"A7"},
             "v20": {"B":"A2", "C":"A7"},
             "v19": {"B":"A2", "C":"A7"},
             "v18": {"B":"A2", "C":"A7"},
@@ -36,7 +37,7 @@ def append(path, item):
         print(json.dumps(item, allow_nan=False), file=f)
 
 
-def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
+def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, held_device=None):
     archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
     if policy.startswith("v7"):
         archive = "lora_ver7.zip"
@@ -44,7 +45,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -83,12 +84,26 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         work.mkdir()
         source = data/task/"public"
         raw = (source/"train.jsonl").read_bytes().splitlines(keepends=True)
+        if held_device is not None:
+            if not sparse or task != "C" or held_device not in range(4):
+                raise ValueError("explicit outer devices require the sparse C protocol")
+            y = np.asarray([row["answer"] for row in map(json.loads, raw)])
+            units = np.split(np.arange(len(raw)), np.flatnonzero(np.diff(y) > 0)+1)
+            if len(units) != 4 or min(map(len, units)) < 25:
+                raise ValueError("expected four complete v4 training devices")
+            # Reorder only the offline file split. The harness sees no device or row index.
+            indices = np.concatenate([g for i, g in enumerate(units) if i != held_device]+[units[held_device]])
+            raw = [raw[i] for i in indices]
+            size = len(units[held_device])
         holdout = raw[-size:]
         if sparse:
             holdout = [holdout[i] for i in np.linspace(0, size-1, 25).round().astype(int)]
         chunks = np.array_split(np.arange(len(holdout)), 5)
         train, val = work/"train.jsonl", work/"validation.jsonl"
         train.write_bytes(b"".join(raw[:-size]))
+        if held_device is not None:
+            append(output/"fold.jsonl", dict(held_device=held_device, train=hashlib.sha256(train.read_bytes()).hexdigest(),
+                                              scored=hashlib.sha256(b"".join(holdout)).hexdigest()))
         val.write_bytes((source/"validation.jsonl").read_bytes())
         config = data/task/"baselines/configs"/(task+".json")
         train_run(str(config), train, val, work/"fit")
@@ -97,7 +112,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -105,7 +120,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False):
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))

@@ -32,7 +32,32 @@ def gate(risk, mode):
     return np.where(w > .8, 1., np.where(w < .2, 0., w))
 
 
-def route(head, x, thermal, p, signature, consensus, window):
+def bracket(p, signature, window, cold, curves, health, lines):
+    """Resolve a plateau only when a training curve supports the other expert.
+
+    Positive and negative votes cannot coincide. Reuse the two gas experts
+    from route, with their movements bounded around the actual cold output.
+    """
+    # A median of two devices is just the midpoint of the extremes.
+    # Require a central estimate for both independent fits.
+    if curves.shape[1] < 3 or lines.shape[1] < 3 or not np.any((p > 50.) & (signature < 0.)):
+        return cold
+    midpoint = .5*(p+window)
+    nonlinear, linear = np.median(curves, axis=1), np.median(lines, axis=1)
+    median = .5*(nonlinear+linear)
+    # Do not extend life when either estimator signals faster degradation.
+    risk = np.maximum(nonlinear, linear)-midpoint
+    low, high = lines.min(axis=1), lines.max(axis=1)
+    early = ramp((p-50.)/10.)*ramp(-signature/.004)
+    early *= ramp((curves.max(axis=1)-50.)/10.)
+    longer = ramp((midpoint-median)/6.)*ramp((high-p)/4.)*ramp(-risk/4.)
+    shorter = ramp(risk/6.)*ramp((p-low)/4.)
+    slow = np.clip(65.+100.*(health-.7)-cold, -10., 15.)
+    fast = np.clip(38.+175.*(health-.7)-cold, -12., 5.)
+    return cold+early*(longer*slow+shorter*fast)
+
+
+def route(head, x, thermal, p, signature, consensus, window, curves=None):
     spec = head["fleet"]
     gas = x[:, 46:81]
     base = protect(dict(head, guard=spec["contrast"]), gas, thermal, p, signature, consensus, window)
@@ -64,14 +89,21 @@ def route(head, x, thermal, p, signature, consensus, window):
     if spec["lines"]:
         axis = -.9*z[:, 2]-.1*thermal[:, 0]
         slopes, intercepts = np.asarray(spec["lines"]).T
-        curves = axis[:, None]*slopes+intercepts
-        mean = curves.mean(1)
+        lines = axis[:, None]*slopes+intercepts
+        mean = lines.mean(1)
         support = head["support"]
         distance = np.linalg.norm(z @ support["transform"], axis=1)/support["radius"]
-        shifted = mean+ramp((distance-1.5)/2.)*(curves.min(1)-mean)
+        shifted = mean+ramp((distance-1.5)/2.)*(lines.min(1)-mean)
         other = window+ramp((p-32.)/14.)*(shifted-window)
         result += ramp((signature-.002)/.016)*(other-result)
-    return np.where(gas.any(1), result, window).clip(0., head["max_rul"])
+    result = result.clip(0., head["max_rul"])
+    present = gas.any(1)
+    base = np.where(present, result, window).clip(0., head["max_rul"])
+    if curves is None:
+        return base
+    if spec["lines"]:
+        result = bracket(p, signature, window, result, curves, -z[:, 2], lines)
+    return base, np.where(present, result, window).clip(0., head["max_rul"])
 
 
 def calibrate(head, train):

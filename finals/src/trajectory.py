@@ -51,6 +51,8 @@ def choose_alignment(head, train):
     if not isinstance(train, TrainingSplit) or not train.get("projected") or not train["new"].any():
         raise ValueError("released training rows required")
     mask = train["new"]
+    # The fourth column is always the pre-routing anchor, independent
+    # of the cold-only readout appended after all device curves.
     error = train["y"][mask]-train["x"][mask, 3]
     location = np.median(error)
     agreement = np.mean(np.sign(error) == np.sign(location))
@@ -84,7 +86,7 @@ def update(head, train, spec):
     # All offsets use the frozen reference. No previous short-term
     # forecast appears in a residual, a curve fit or a stored gain.
     limit = .25*life
-    offsets = np.clip(np.median(y[:, None]-x[:, 4:], axis=0), -limit, limit)
+    offsets = np.clip(np.median(y[:, None]-x[:, 4:4+head["trajectories"]], axis=0), -limit, limit)
     local = dict(mode="aligned", method=spec["method"], center=center, width=width,
                  level=float(np.median(x[:, 0])), mean=mid, n=n,
                  shift=float(np.clip(np.median(y-ref), -limit, limit)),
@@ -101,13 +103,27 @@ def update(head, train, spec):
                 if .5*span <= stride <= 2.*span:
                     span = .7*stride+.3*span
             head["outlook"] = dict(span=span, target=max(0., mid-span))
+            # A stationary reference can hide wear. Require agreement on
+            # overprediction by both frozen readouts in this training slice.
+            error = np.minimum(x[:, 2], x[:, 3])-y
+            location = np.median(error)
+            noise = 1.4826*np.median(abs(error-location))
+            baseline = max(1., head["fleet"]["curves"].get("half_iqr", 0.))
+            stalled = np.ptp(x[:, 0]) < np.ptp(y)
+            if stalled and np.all(error > 0.) and location > max(noise, baseline):
+                head["outlook"]["confidence"] = float(min(1., (location-noise)/baseline))
     head["bank"] = (bank+[local])[-4:]
     head["train"] = train["sha256"]
 
 
 def read(head, x, persistent=False):
-    if x.shape[1] != 4+head["trajectories"]:
+    split = head.get("cold_readout", False)
+    if x.shape[1] != 4+head["trajectories"]+int(split):
         raise ValueError("trajectory projection width mismatch")
+    if split:
+        if not head.get("bank") and not persistent and not head.get("core_only"):
+            return x[:, -1].copy()
+        x = x[:, :-1]
     p, signature, ref, cold = x[:, :4].T
     result = cold.copy()
     life = head["fleet"]["curves"]["length"]
@@ -138,6 +154,14 @@ def read(head, x, persistent=False):
             horizon = head["outlook"]
             distance = horizon["target"]-target
             target += .45*early*np.clip(distance, -horizon["span"], horizon["span"])
+            if horizon.get("confidence"):
+                # Replace the lost overlap only near a stationary reference.
+                # The floor is a short-term readout, never a persistent shift.
+                match = np.clip(2.-abs(signature-local["center"])/local["width"], 0., 1.)
+                stuck = np.clip(1.-abs(progress)/horizon["span"], 0., 1.)
+                matched = early*horizon["confidence"]*match*stuck
+                gain = np.maximum(gain, local["gain"]*matched)
+
         result += gain*(target-result)
     return result.clip(0., head["max_rul"])
 
@@ -145,6 +169,8 @@ def read(head, x, persistent=False):
 def _core(model):
     h = dict(model.meta["signal_v5"])
     h.pop("outlook", None)
+    if h.get("cold_readout") and not h.get("bank"):
+        h["core_only"] = True
     view = copy(model)
     view.meta = dict(model.meta, signal_v5=h)
     return view

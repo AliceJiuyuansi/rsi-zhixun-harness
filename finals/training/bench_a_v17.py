@@ -70,7 +70,7 @@ if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("version", choices=("16","17","18","19", "20", "21"))
+    parser.add_argument("version", choices=("16","17","18","19", "20", "21", "22"))
     for name in ("weights", "tokenizer", "python"):
         parser.add_argument("--"+name)
     parser.add_argument("--partial", action="store_true", help="start at 60%, including a missing class")

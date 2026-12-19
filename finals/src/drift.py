@@ -146,6 +146,7 @@ def _fit(parent, train, spec, half=None):
         head["fleet"] = fleet.fit(head, train, z)
         if (head.get("fleet") or {}).get("curves"):
             head["trajectories"] = len(head["fleet"]["curves"]["maps"])
+            head["cold_readout"] = True
         bias = adaptation.fit_transfer(z, x[:, 46:81], y, head)
         if bias is not None:
             head["transfer_bias"] = bias
@@ -206,10 +207,18 @@ def project(model, x):
                         window = plateau(head, x[:, 46:81], z, out, signature, cold)
                         if head.get("fleet"):
                             from routing import route
-                            first = route(head, x, z, out, signature, cold, window)
+                            curves = None
                             if head.get("trajectories"):
                                 from trajectory import project_curves
                                 curves = project_curves(head, x[:, 46:81], window)
+                            split = head.get("cold_readout")
+                            first = route(head, x, z, out, signature, cold, window, curves if split else None)
+                            if split:
+                                # The deployed cold expert must not move the anchor
+                                # used for alignment, slopes and long-term updates.
+                                base, deployed = first
+                                return np.column_stack((out, signature, window, base, curves, deployed))
+                            if curves is not None:
                                 return np.column_stack((out, signature, window, first, curves))
                             return np.column_stack((out, signature, window, first))
                         if head.get("guard"):
@@ -282,7 +291,7 @@ def splits(model, data, state):
         file = state / (name+"-projection.npz")
         head = meta.get("signal_v5", {})
         width = 4 if head.get("guard") or head.get("fleet") else 3 if head.get("consensus") else 2
-        width += head.get("trajectories", 0)
+        width += head.get("trajectories", 0) + int(head.get("cold_readout", False))
         old, prior, digest = _lookup(file, anchor, width)
         projection = dict(lookup=old, model=model if anchor else None)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
@@ -419,7 +428,13 @@ def select_update(task, parent, child, train, before, val):
         return review_update(parent, child, train, before, val)
     last = (child.meta["signal_v5"].get("bank") or [{}])[-1]
     window = task == "C" and last.get("mode") == "window"
-    for gain in ((1., .6, .3, .12) if window else (1.,)):
+    gains = (1., .6, .3, .12) if window else (1.,)
+    old = parent.meta["signal_v5"]
+    if window and old.get("cold_readout") and not old.get("bank") and last["center"] < 0:
+        # The cold expert expires here. Avoid a large discrete jump in
+        # readout strength on the same fitted candidate at the transition.
+        gains = (1., .9, .8, .7, .6, .5, .4, .3, .25, .2, .15, .12)
+    for gain in gains:
         if window:
             last["gain"] = gain
         after = measure(child, val)
@@ -440,6 +455,8 @@ def _persistent(model):
     head.pop("bridge", None)
     head.pop("glide", None)
     head.pop("velocity", None)
+    if head.get("cold_readout") and not head.get("bank"):
+        head["core_only"] = True
     view.meta = dict(model.meta, signal_v5=head)
     return view
 
