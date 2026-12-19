@@ -156,6 +156,9 @@ def narrow(obs):
 
 def names(obs):
     mapping = {"A8": "hold"}
+    if obs.get("clock") and obs["task"] == "C":
+        return dict(mapping, A5="guarded", A7="population" if obs["signal"] == "init" else "joint",
+                    A0="offset")
     if obs["task"] == "A":
         mapping.update(A0="balanced", A2="light", A7="regularized")
     elif obs["task"] == "B":
@@ -226,6 +229,14 @@ def compact_policy(obs, methods):
 def transfer_messages(obs):
     named = names(obs)
     methods = {named[k]: v for k, v in obs["choices"].items()}
+    if obs.get("clock") and obs["task"] == "C":
+        body = dict(task="C", signal=obs["signal"], choices=list(methods))
+        if obs["signal"] != "hold":
+            body["state"] = obs["fleet"]
+            if obs.get("failed"):
+                body["retry"] = True
+        body["reply"] = "只输出一个候选英文名"
+        return [dict(role="user", content=dump(body))]
     if obs.get("route"):
         # The summary remains JSON for audit. A single user message avoids
         # repeating role and schema instructions on every inference.

@@ -128,7 +128,7 @@ class Session:
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
             if self.meta["profile"] == "C" and any(opts.values()):
-                import fleet
+                import life_state as fleet
                 if train is not None:
                     obs["fleet"] = fleet.evidence(self.parent, train)
                 elif "fleet" in cached.get("evidence", {}):
@@ -148,18 +148,11 @@ class Session:
                             break
             if added and cached and any(opts.values()):
                 obs.update(cached.get("evidence", {}))
-            if added and train is not None and train["projected"] and any(opts.values()):
+            if self.meta["profile"] == "B" and added and train is not None and train["projected"] and any(opts.values()):
                 stats = adaptation.summary(self.meta["signal_v5"], train)
                 obs["train_error"] = [stats["residual"], stats["over"]]
-                if self.meta["profile"] == "C":
-                    obs["cohort"] = adaptation.describe(stats)
-                    obs["parent_error"] = list(adaptation.current_error(self.meta["signal_v5"], train))
                 estimate = forward_gate.forecast(self.meta["profile"], self.meta["signal_v5"], train)
                 obs["outlook"] = round(estimate["forward"], 2)
-                if (self.meta["profile"] == "C" and estimate["n"] >= 4 and
-                        estimate["residual"] > 0 > estimate["stress"] and
-                        0 < estimate["over"] < 1 and stats["spread"] > .015):
-                    obs["reversal"] = round(estimate["stress"], 2)
             if added and any(opts.values()):
                 self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error", "outlook", "reversal", "fleet") if k in obs}
         # A deliberate no-op applies only to this exact parent and these two files.
@@ -174,6 +167,8 @@ class Session:
         if list(opts) == ["A8"]:
             obs = dict(task=obs["task"], signal="hold", round=obs["round"],
                        val=round(self.before, 5), choices=opts)
+        if self.meta["profile"] == "C":
+            obs["clock"] = True
         obs = sel.small(dict(obs, compact=True, word=True, route=True, robust=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
@@ -237,12 +232,10 @@ class Session:
                 else:
                     measured = signals.measure(child, val)
                 value = measured[self.metric]
-                thermal = not update and self.meta["profile"] == "C"
-                gradients = child.meta["steps"] - self.meta["steps"] if thermal else 0
-                kind = "thermal_solve_and_mlp" if thermal else "linear_solve"
-                result = dict(spec=opts[key], steps=2 + gradients if thermal else (
-                                  2 if not update and "forward_half" in child.meta["signal_v5"] else 1),
-                              update_kind="median_residual" if update else kind, value=value, val=measured,
+                result = dict(spec=opts[key],
+                              steps=2 if not update and "forward_half" in child.meta["signal_v5"] else 1,
+                              update_kind="median_residual" if update else "linear_solve",
+                              value=value, val=measured,
                               source=self.calls[0]["call_id"] if not why else "fallback",
                               gain=self.gain(value))
                 if update:
@@ -253,62 +246,11 @@ class Session:
                         result["update_kind"] = "cohort_forecast"
                         if "downstream" in child.meta["signal_v5"]["bank"][-1]:
                             result["update_kind"] = "directional_forecast"
-                    if self.meta["profile"] == "C":
-                        head = child.meta["signal_v5"]
-                        local = (head.get("bank") or [{}])[-1]
-                        if "scale_readout" in head or "scale_rejected" in review:
-                            result["steps"] += 1
-                        if "scale_readout" in head:
-                            result["scale_readout"] = head["scale_readout"]
-                            if not head.get("bank"):
-                                result["update_kind"] = "life_scale"
-                        if "alignment" in child.meta["signal_v5"]:
-                            result["alignment"] = child.meta["signal_v5"]["alignment"]
-                        if local.get("mode") == "aligned":
-                            result.update(update_kind="aligned", correction=local.copy(),
-                                          horizon=child.meta["signal_v5"].get("outlook"))
-                        elif local.get("mode") == "window":
-                            result.update(update_kind="window", correction=local.copy())
-                            if "velocity" in child.meta["signal_v5"]:
-                                result["velocity"] = child.meta["signal_v5"]["velocity"]
-                            if "glide" in child.meta["signal_v5"]:
-                                result["glide"] = child.meta["signal_v5"]["glide"]
-                            if child.meta["signal_v5"].get("bridge"):
-                                result["bridge"] = child.meta["signal_v5"]["bridge"]
-                                result["steps"] += 1
-                        elif "mode" in local:
-                            result.update(update_kind=local["mode"],
-                                          correction={k: local[k] for k in
-                                                      ("current_error", "current_over", "signed",
-                                                       "fade", "history")})
-                        elif "signed" in local:
-                            result.update(update_kind="signed_forecast",
-                                          correction={k: local[k] for k in
-                                                      ("current_error", "current_over", "signed",
-                                                       "fade", "target", "mix_residual")})
-                if thermal and "inverse_c" in child.meta["signal_v5"]:
-                    # One condition solve plus one precision solve per RUL support value.
-                    result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
-                    result["steps"] += result["inverse_steps"] + 1  # support SVD
-                    result["update_kind"] = "thermal_gas_consensus"
-                    if child.meta["signal_v5"].get("cohort"):
-                        result["steps"] += 1
-                        result["health_residual"] = True
-                    fleet_head = child.meta["signal_v5"].get("fleet")
-                    if fleet_head:
-                        result.update(cold_start=fleet_head["mode"], curves=len(fleet_head["lines"]),
-                                      temporal_gate=True)
-                        result["steps"] += len(fleet_head["lines"]) + 1
-                        if fleet_head.get("curves"):
-                            result["trajectory_count"] = len(fleet_head["curves"]["maps"])
-                            result["steps"] += result["trajectory_count"] + 1
-                    if child.meta["signal_v5"].get("guard"):
-                        result["cold_start"] = "bounded_gas_contrast"
-                        result["steps"] += 1  # joint conditional projection
-                    transfer = child.meta["signal_v5"].get("transfer_bias")
-                    if transfer:
-                        result.update(update_kind="thermal_gas_transfer", folds=transfer["folds"])
-                        result["steps"] += transfer["folds"]+1
+                if self.meta["profile"] == "C":
+                    h = child.meta["signal_v5"]
+                    result.update(update_kind=h.get("method", "degradation_population"),
+                                  clock=h.get("clock", h["typical"]), observations=h.get("seen", 0),
+                                  profiles=len(h["profiles"]), steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
             self.results[key] = result
             self.report["gain_vs_parent"] = result["gain"]
@@ -325,6 +267,8 @@ class Session:
                 return self.finish("drift_hold", "新增、历史或分组验证未通过")
             if not review["passed"]:
                 reason = "长期校准未改善" if review.get("reason") == "alignment" else "候选在寿命继续下降的压力测试中扩大偏差"
+                if self.meta["profile"] == "C":
+                    reason = "设备时钟未通过新增训练逐条留出与验证保护"
                 return self.finish("forward_hold", reason)
         if update and result["gain"] <= 0:
             self.report["recent_recovery"] = True

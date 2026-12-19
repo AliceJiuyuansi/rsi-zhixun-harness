@@ -18,7 +18,7 @@ from replay_transfer import replay
 
 def choose(frame):
     menu = json.loads(frame["messages"][-1]["content"])["choices"]
-    return next(k for k in ("cautious", "envelope", "shift", "hold") if k in menu)
+    return next(k for k in ("population", "guarded", "joint", "offset", "cautious", "envelope", "shift", "hold") if k in menu)
 
 
 def read(directory, name):
@@ -35,7 +35,7 @@ def run(args):
     args.output.mkdir(parents=True, exist_ok=False)
     paired = {}
     results = {}
-    for version in ("v22", "v23"):
+    for version in args.versions:
         errors = []
         for device in range(4):
             folder = args.output/f"{version}-{device}"
@@ -62,5 +62,6 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("schedule", choices=("sparse", "early", "middle", "late"))
+    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24"), default=("v22", "v23"))
     cli.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
     run(cli.parse_args())

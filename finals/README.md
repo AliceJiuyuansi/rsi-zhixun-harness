@@ -1,6 +1,8 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver23](records/lora_ver23.md)。仅改变 C 的冷启动和新增数据校准。沿用 [ver20 的持久化选择器](records/lv20-abc-life-r16-e3-s1220.md)。[回放与验证](training/README.md)包含 A、B 的逐项一致性检查。
+当前发布 [lora_ver24](records/lora_ver24.md)。C 从传感器估计磨损，随训练数据释放更新设备寿命分布。A、B 的算法和动作接口保持原样。请选择本版本报告指定的新 LoRA，参见[训练及复核步骤](training/README.md)。
+
+[lora_ver23](records/lora_ver23.md)。仅改变 C 的冷启动和新增数据校准。沿用 [ver20 的持久化选择器](records/lv20-abc-life-r16-e3-s1220.md)。[回放与验证](training/README.md)包含 A、B 的逐项一致性检查。
 
 [lora_ver22](records/lora_ver22.md)。配套[原有持久化权重](records/lv20-abc-life-r16-e3-s1220.md)。见[冻结预测、配对更新和真实采样复现步骤](training/README.md)。
 
@@ -32,7 +34,7 @@
 
 早期单因素实验以 `lora_ver8` 为基准，分别构建 `lab60_risk`、`lab60_gas`、`lab60_f50`。各包的源文件以 [packages.json](packages.json) 同名条目为准。运行 `python finals/package.py all` 后在 `finals/dist` 执行 `sha256sum --check ../SHA256SUMS`。三项实验共用 [lv4 微调记录](records/lv4-abc-cmix-r16-e3-s417-01.md)。具体改动和验证限制见[单因素实验记录](records/lab60_field.md)。
 
-当前开发版本为 [lora_ver22](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
+当前开发版本为 [lora_ver24](src/contest_submission.py)。本目录包含参赛源码、版本映射、构建和检查工具以及[训练流程](training/README.md)。数据、SDK、检查点、模型绑定与认证信息均由使用方另行提供。历史选拔赛代码仍保留在上级目录。
 
 [lora_ver8 实验记录](records/lora_ver8.md) · 早期高估保护、分组回放和末期修正。
 
@@ -48,6 +50,8 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver24` | C 气路响应、群体寿命反演、在线估计设备退化速率，重新训练动作选择器 |
+| `lora_ver23` | C 寿命归一化与短期校准，长期模型分开验收 |
 | `lora_ver22` | C 冷启动以单调曲线和气路回归共同选择快慢专家，增加参考停滞保护。B 约束重试输出。沿用 ver20 选择器 |
 | `lora_ver21` | C 逐设备单调曲线与残差门控，冷启动动作约束、非法回复单支验收。复用 ver20 选择器 |
 | `lora_ver20` | C 寿命尺度与退化速率专家，分离临时和长期读出，双重验收。B 优化频带归约和模型加载 |
@@ -102,7 +106,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver22
+python finals/package.py lora_ver24
+python finals/test_v24.py
 python finals/test_v19.py
 python finals/test_v18.py
 python finals/test_v17.py

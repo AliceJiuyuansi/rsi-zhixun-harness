@@ -4,16 +4,15 @@ import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
 
-WIDTH = {"A": 96, "B": 128, "C": 133}
+WIDTH = {"A": 96, "B": 128, "C": 68}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
     "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
     "B": {"A0": {"penalty": .080, "cap": .75}, "A2": {"penalty": .075, "cap": .45}},
-    "C": {"A0": {"gamma": 3., "mlp": .55}, "A7": {"gamma": 5., "mlp": .75, "fleet": "hybrid"},
-          "A4": {"gamma": 5., "mlp": .75, "fleet": "hard"},
-          "A5": {"gamma": 5., "mlp": .75, "fleet": "cautious"}},
+    "C": {"A0": {"method": "offset"}, "A7": {"family": "state", "risk": "neutral"},
+          "A5": {"family": "state", "risk": "cautious"}},
 }
-METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "工况温差核回归"}
+METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "气路磨损与设备寿命反演"}
 
 
 def features(signal, stats):
@@ -26,7 +25,7 @@ def features(signal, stats):
         else:
             energy = power.reshape(128, -1).sum(1)
         return np.log(energy + 1e-12)
-    from c_inverse import features as c_features
+    from flight import observe as c_features
     return c_features(signal, stats)
 
 

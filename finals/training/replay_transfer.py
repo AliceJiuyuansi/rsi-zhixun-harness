@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v23": {"B":"A2", "C":"A7"},
+POLICIES = {"v24": {"B":"A2", "C":"A7"},
+            "v23": {"B":"A2", "C":"A7"},
             "v22": {"B":"A2", "C":"A7"},
             "v21": {"B":"A2", "C":"A7"},
             "v20": {"B":"A2", "C":"A7"},
@@ -47,7 +48,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -118,8 +119,10 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
+            if policy == "v24" and task == "C":
+                return next(k for k in ("population", "guarded", "joint", "offset", "hold") if k in menu)
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -127,7 +130,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))

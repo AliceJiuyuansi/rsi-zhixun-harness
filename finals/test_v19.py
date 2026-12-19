@@ -4,7 +4,7 @@ import unittest
 from test_v13 import selector, np
 import c_inverse
 import routing
-import signals
+from variants.lora_ver23.src import signals
 
 
 class TestRouting(unittest.TestCase):

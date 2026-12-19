@@ -1,4 +1,4 @@
-"""Compare the v22/v23 A and B ZIPs in fresh SDK processes with scripted sampler replies.
+"""Compare two A and B ZIPs in fresh SDK processes with scripted sampler replies.
 
 Run python training/check_ab_v23.py DATA [--dist dist] from finals after building both archives.
 Only training rows enter the fit or the five forward test batches. Public validation is audit-only.
@@ -85,9 +85,9 @@ def worker(archive, data):
         return {k: replay(data, root/k, k, n) for k, n in (("A", 475), ("B", 390))}
 
 
-def compare(data, dist):
+def compare(data, dist, versions=(22, 23)):
     traces = []
-    for v in (22, 23):
+    for v in versions:
         archive = dist/f"lora_ver{v}.zip"
         digest = sha256(archive.read_bytes()).hexdigest()
         if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
@@ -113,8 +113,9 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("--dist", type=Path, default=ROOT/"dist")
     parser.add_argument("--single", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--versions", type=int, nargs=2, default=(22, 23))
     args = parser.parse_args()
     if args.single:
         print(json.dumps(worker(args.single, args.data), allow_nan=False))
     else:
-        compare(args.data, args.dist)
+        compare(args.data, args.dist, args.versions)

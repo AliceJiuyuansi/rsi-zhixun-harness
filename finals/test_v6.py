@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+# Pre-clock C menus, cache and thermal features belong to the frozen implementation.
+sys.path.insert(0, str(Path(__file__).resolve().parent/"variants/lora_ver23/src"))
 from baselines.model import Model
 from baselines.data import decode_signal, read_dataset
 import drift

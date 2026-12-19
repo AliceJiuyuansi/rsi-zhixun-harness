@@ -17,6 +17,9 @@ ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
 
 
 def updates(task, head, count):
+    if task == "C" and head.get("transfer") == 24:
+        from life_state import UPDATE
+        return UPDATE
     choices = ADAPT[task]
     if task == "C" and head.get("trajectories"):
         return {"A7": choices["A7"], "A0": choices["A0"]} if count >= 4 else {"A0": choices["A0"]}
@@ -59,6 +62,9 @@ def _design(task, x, head):
 def fit(parent, train, spec):
     if not isinstance(train, TrainingSplit):
         raise ValueError("training split required")
+    if parent.meta["profile"] == "C":
+        import life_state
+        return life_state.fit(parent, train, spec)
     half = None
     if (parent.meta["profile"] == "B" and not train.get("projected")
             and spec == PLANS["B"]["A2"]):
@@ -182,6 +188,9 @@ def _thermal_blend(thermal, signature, prior, initial, mix):
 def project(model, x):
     """Frozen reference and signature, plus a cold-only forecast for C fusion."""
     head, task = model.meta["signal_v5"], model.meta["profile"]
+    if task == "C" and head.get("transfer") == 24:
+        import life_state
+        return life_state.project(model, x)
     if "inverse_c" in head:
         import c_inverse
         head = c_inverse.thermal_arrays(model, head)
@@ -250,6 +259,9 @@ def project(model, x):
 
 def corrected(meta, projection):
     head = meta["signal_v5"]
+    if head.get("transfer") == 24:
+        import life_state
+        return life_state.predict(head, projection)
     if head.get("transfer") == 9:
         return adaptation.predict(meta["profile"], head, projection)
     out, signature = projection.T
@@ -304,6 +316,8 @@ def splits(model, data, state):
         head = meta.get("signal_v5", {})
         width = 4 if head.get("guard") or head.get("fleet") else 3 if head.get("consensus") else 2
         width += head.get("trajectories", 0) + int(head.get("cold_readout", False))
+        if head.get("transfer") == 24:
+            from life_state import WIDTH as width
         old, prior, digest = _lookup(file, anchor, width)
         projection = dict(lookup=old, model=model if anchor else None)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
@@ -407,7 +421,7 @@ def menu(meta, train_hash, metrics, history, number, fresh_n):
     cold = not head
     plans = PLANS[task] if cold else updates(task, head, fresh_n)
     if cold and task == "C":
-        # Both offered policies have a thermal fallback if gas inputs are missing.
+        from life_state import INITIAL as plans
         plans = {name: plans[name] for name in ("A7", "A5")}
     tried = {r["choice"] for r in history if r["train"] == train_hash
              and r.get("steps") and not r["accepted"]}
@@ -435,6 +449,9 @@ def retry_delta(parent, trial):
 
 def select_update(task, parent, child, train, before, val):
     """One fit, discrete readout selection. Never use validation to fit a shift."""
+    if task == "C" and child.meta["signal_v5"].get("transfer") == 24:
+        import life_state
+        return life_state.review(parent, child, train, before, val)
     if task == "C" and child.meta["signal_v5"].get("scale_readout"):
         from cohort import review_scale
         return review_scale(parent, child, train, before, val)

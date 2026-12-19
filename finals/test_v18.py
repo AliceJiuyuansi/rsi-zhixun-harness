@@ -10,7 +10,7 @@ from test_v13 import adaptation, drift, head, np, rows, selector
 from baselines.data import flatten
 from baselines.predict import predict
 import fleet
-import signals
+from variants.lora_ver23.src import signals
 
 
 class TestFleet(unittest.TestCase):

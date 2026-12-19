@@ -61,6 +61,6 @@ if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
     cli.add_argument("weights", type=Path)
-    cli.add_argument("--versions", nargs=2, type=int, default=(21, 22))
+    cli.add_argument("--versions", nargs="+", type=int, default=(21, 22))
     args = cli.parse_args()
     print(json.dumps(audit(args.folder, args.weights, args.versions), allow_nan=False, indent=2))

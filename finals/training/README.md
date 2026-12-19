@@ -1,5 +1,53 @@
 # 训练和实验记录
 
+## lora_ver24
+
+[版本报告](../records/lora_ver24.md)包含新架构、两次新微调的选择和局限。只在训练文件内构造动作监督。A/B 标签来自已有的公开训练反事实缓存，AB_LABELS 指向包含 meta.json 和 audit.json 的 risk 目录。只取 A、B 记录，缓存的来源和构造方法见下方 ver20 实验。PT 为已安装 PyTRiO 且已登录的 Python 解释器，TOK 指向 Qwen3.5-4B 分词器目录。DATA、CHECKPOINTS 和 LOG 使用绝对路径。
+
+从仓库根目录开始，在新建的私有目录中保存记录。Python 3.11、NumPy 1.26.4、官方 SDK 1.0.10。各 ZIP 单独启动进程，避免导入不同版本的同名文件。历史 C 接口测试使用冻结的模块。新 C 接口、序列化、重复更新和顺序独立性由 test_v24.py 覆盖。
+
+```bash
+set -e
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+python finals/package.py all
+(cd finals/dist && sha256sum -c ../SHA256SUMS)
+python finals/test_v24.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+python finals/training/check_ab_v23.py "$DATA" --versions 23 24
+for schedule in sparse early middle late; do
+  python finals/training/replay_c_v23.py "$DATA" "$LOG/sdk-$schedule" "$schedule" --versions v24
+done
+for a in A7 A5; do
+  python finals/training/transfer_v22.py "$DATA" lora_ver24 --action "$a" > "$LOG/public-24-$a.json"
+done
+python finals/training/panel_v24.py "$DATA" "$AB_LABELS" "$LOG/panel"
+python finals/training/margin_v24.py "$LOG/panel" "$LOG/margin"
+```
+
+下面命令会产生费用。两组训练独立从基础模型创建适配器。重新运行时分配未使用过的名称。新权重的开发评估只执行 sampler 一侧。离线 SDK 每台训练设备保留 25 条等距样本，五组各五条，每组预测后才释放。合成上下文来自 context_v21.py，用于测试指令干扰。回放记录包含模型原始输出和私有标识，不得提交到公开仓库。
+
+```bash
+run_clock_experiment() {
+  local panel="$1" name="$2" rate="$3" epochs="$4" seed="$5" batch="$6" out="$7"
+  python_runner=finals/training/sampler.py
+  "$PT" -B "$python_runner" train "$LOG/$panel" "$TOK" "$LOG" "$name" \
+    --rank 16 --lr "$rate" --epochs "$epochs" --seed "$seed" --batch "$batch" --execute
+  "$PT" -B finals/record_sampler.py "$LOG/$name" "$LOG/samplers" "$name"
+  "$PT" -B "$python_runner" compare "$LOG/$panel" "$TOK" "$LOG" "$name" --only sampler --execute
+  local weights="$LOG/$name/weights.json"
+  for i in 0 1 2 3; do
+    python finals/training/brief_sdk_v21.py "$DATA" "$LOG/$out/v24-$i" "$weights" "$TOK" "$PT" v24 --device "$i" --execute
+  done
+  python finals/training/audit_folds_v22.py "$LOG/$out" "$weights" --versions 24 > "$LOG/$out-folds.json"
+}
+run_clock_experiment panel lv24-abc-clock-r16-e4-s1224 .0001 4 1224 56 live
+run_clock_experiment margin lv24-abc-margin-r16-e6-s2424 .00015 6 2424 48 margin-live
+python finals/training/clock_controls_v24.py "$DATA" "$LOG/live" "$LOG/controls"
+```
+
 ## lora_ver23
 
 [结果与局限](../records/lora_ver23.md) · [原训练回执](../records/lv20-abc-life-r16-e3-s1220.md)。在仓库根目录运行以下 Bash 命令。DATA 为官方 v4 数据目录，CHECKPOINTS 存放按官方配置从头训练的起点，LOG 为本次私有实验目录。按包逐进程隔离。前向回放先测后释放。变起点与消融只使用训练文件。

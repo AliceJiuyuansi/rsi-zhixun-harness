@@ -6,6 +6,8 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent/"src"))
+# Pre-clock C menus, cache and thermal features belong to the frozen implementation.
+sys.path.insert(0, str(Path(__file__).resolve().parent/"variants/lora_ver23/src"))
 from evidence import TrainingSplit
 import drift
 
