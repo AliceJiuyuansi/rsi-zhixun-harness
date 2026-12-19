@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver22**。C 用退化曲线和气路回归共同判断单次飞行的寿命偏差，B 收紧重试回复格式。见[版本实验](finals/records/lora_ver22.md)、[沿用的微调记录](finals/records/lv20-abc-life-r16-e3-s1220.md)和[上一版](finals/records/lora_ver21.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver25**。A 采用增量复核，B 沿用原算法，C 根据工况和磨损类型分别估计剩余寿命。见[版本实验](finals/records/lora_ver25.md)、[本次微调记录](finals/records/lv25-abc-types-r16-e5-s2525.md)和[上一版](finals/records/lora_ver24.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

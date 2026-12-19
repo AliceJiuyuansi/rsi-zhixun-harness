@@ -156,6 +156,9 @@ def narrow(obs):
 
 def names(obs):
     mapping = {"A8": "hold"}
+    if obs.get("typed") and obs["task"] == "C":
+        return dict(mapping, A5="pooled", A7="typed" if obs["signal"] == "init" else "joint",
+                    A0="offset")
     if obs.get("clock") and obs["task"] == "C":
         return dict(mapping, A5="guarded", A7="population" if obs["signal"] == "init" else "joint",
                     A0="offset")

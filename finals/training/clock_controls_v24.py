@@ -1,4 +1,4 @@
-"""Same v24 ZIP and input releases. Isolate the cold model and later assimilation."""
+"""Same pinned ZIP and input releases. Isolate the cold model and later assimilation."""
 from argparse import ArgumentParser
 import json
 import os
@@ -21,10 +21,11 @@ def run(args):
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
-            return "population" if arm == "frozen" and "population" in menu else "hold"
+            name = "typed" if args.version == "v25" else "population"
+            return name if arm == "frozen" and name in menu else "hold"
 
         with TemporaryDirectory() as tmp:
-            replay(args.data, "v24", args.output, Path(tmp), callback=choose, sparse=True,
+            replay(args.data, args.version, args.output, Path(tmp), callback=choose, sparse=True,
                    held_device=int(device))
         return
 
@@ -33,10 +34,12 @@ def run(args):
     for arm in ("cpu", "frozen"):
         errors = []
         for device in range(4):
-            base = args.live/f"v24-{device}"/"sdk"
+            base = args.live/f"{args.version}-{device}"
+            if (base/"sdk").is_dir():
+                base = base/"sdk"
             path = args.output/f"{arm}-{device}"
             subprocess.run([sys.executable, "-B", __file__, args.data, args.live, path,
-                            "--worker", arm, str(device)], check=True)
+                            "--version", args.version, "--worker", arm, str(device)], check=True)
             a, b = (records(p, "rounds") for p in (base, path))
             assert len(a) == len(b) == 10 and a[0]["parent_sha256"] == b[0]["parent_sha256"]
             assert records(base, "fold") == records(path, "fold")
@@ -59,5 +62,6 @@ if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     for name in ("data", "live", "output"):
         cli.add_argument(name, type=Path)
+    cli.add_argument("--version", choices=("v24", "v25"), default="v24")
     cli.add_argument("--worker", nargs=2, help="internal arm and device")
     run(cli.parse_args())

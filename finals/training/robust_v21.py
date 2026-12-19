@@ -120,6 +120,7 @@ def replay(data, folder, action, seed):
             # Do not force an update on a model without a projection anchor.
             if accepted:
                 tx, ty, vx, vy = initial_x, train["y"], initial_v, val["y"]
+            consumed = len(train["y"])
             digest = initial_hash.copy()
             errors, adopted, reasons, scales = [], [], [], []
             for stage, block in enumerate(rows.reshape(5, 5)):
@@ -137,8 +138,10 @@ def replay(data, folder, action, seed):
                 tx, ty = np.vstack((tx, projected[~mask])), np.r_[ty, y[added]]
                 vx, vy = np.vstack((vx, projected[mask])), np.r_[vy, y[fresh]]
                 digest.update(b"".join(raw[i] for i in added))
+                backlog = active.meta["signal_v5"].get("transfer") == 25
+                start = consumed if backlog else len(ty)-len(added)
                 update = TrainingSplit(x=tx, y=ty, projected=True, sha256=digest.hexdigest(),
-                                       new=np.arange(len(ty)) >= len(ty)-len(added))
+                                       new=np.arange(len(ty)) >= start)
                 check = dict(x=vx, y=vy, projected=True, new=np.arange(len(vy)) >= len(vy)-len(fresh))
                 spec = drift.updates("C", active.meta["signal_v5"], len(added))["A7"]
                 child = signals.fit(active, update, spec)
@@ -149,6 +152,7 @@ def replay(data, folder, action, seed):
                         scales.append(dict(after=stage+1, kept=verdict.get("retained_core", False),
                                            **child.meta["signal_v5"]["scale_readout"]))
                     active = child
+                    consumed = len(ty)
                     adopted.append(stage+1)
                     reasons.append("pass")
                 else:
@@ -203,7 +207,7 @@ def compare(paths):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path, nargs="?")
-    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24"], nargs="?")
+    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25"], nargs="?")
     cli.add_argument("--root", type=Path, default=ROOT, help="finals directory containing SHA256SUMS and dist/")
     cli.add_argument("--action", choices=["A7", "A5"], default="A7")
     cli.add_argument("--blocks", action="store_true", help="12 random contiguous support intervals per fold")

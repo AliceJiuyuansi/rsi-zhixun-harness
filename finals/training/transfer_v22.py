@@ -43,7 +43,7 @@ def run(data, tmp, action):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("version", choices=("lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24"))
+    cli.add_argument("version", choices=("lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25"))
     cli.add_argument("--action", choices=("A5", "A7"), default="A5")
     args = cli.parse_args()
     archive = ROOT/"dist"/(args.version+".zip")

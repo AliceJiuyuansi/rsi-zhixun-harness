@@ -92,7 +92,8 @@ class Session:
 
     def read_splits(self, data):
         if self.meta["profile"] == "A":
-            return signals.splits(self.meta, data, self.state)
+            from a_fast import splits
+            return splits(self.parent, data, self.state)
         self.transfer_data = drift.splits(self.parent, data, self.state)
         return self.transfer_data
 
@@ -108,7 +109,12 @@ class Session:
         data = self.rnd.data
         train = val = None
         cached = self.cached_measurement(data)
+        if not cached and self.meta["profile"] == "A":
+            from a_fast import extend_ceiling
+            cached = extend_ceiling(self.parent, data, self.state, self.checkpoint)
         if cached:
+            if "appended_validation" in cached:
+                self.report["appended_validation"] = cached["appended_validation"]
             parent_score, val_n = cached["metrics"], cached["val_n"]
             self.report.update(train_sha256=cached["train"], validation_sha256=cached["val"],
                                reused_measurement=True)
@@ -128,7 +134,7 @@ class Session:
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
                                    self.recent, self.rnd.round_index, added)
             if self.meta["profile"] == "C" and any(opts.values()):
-                import life_state as fleet
+                import device_state as fleet
                 if train is not None:
                     obs["fleet"] = fleet.evidence(self.parent, train)
                 elif "fleet" in cached.get("evidence", {}):
@@ -168,7 +174,7 @@ class Session:
             obs = dict(task=obs["task"], signal="hold", round=obs["round"],
                        val=round(self.before, 5), choices=opts)
         if self.meta["profile"] == "C":
-            obs["clock"] = True
+            obs.update(clock=True, typed=True)
         obs = sel.small(dict(obs, compact=True, word=True, route=True, robust=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
@@ -250,7 +256,8 @@ class Session:
                     h = child.meta["signal_v5"]
                     result.update(update_kind=h.get("method", "degradation_population"),
                                   clock=h.get("clock", h["typical"]), observations=h.get("seen", 0),
-                                  profiles=len(h["profiles"]), steps=1 if update else 2+len(h["profiles"]))
+                                  profiles=len(h["profiles"]), split_types=bool(h.get("types")),
+                                  steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
             self.results[key] = result
             self.report["gain_vs_parent"] = result["gain"]
@@ -268,7 +275,7 @@ class Session:
             if not review["passed"]:
                 reason = "长期校准未改善" if review.get("reason") == "alignment" else "候选在寿命继续下降的压力测试中扩大偏差"
                 if self.meta["profile"] == "C":
-                    reason = "设备时钟未通过新增训练逐条留出与验证保护"
+                    reason = "设备更新未通过前向预测与跨工况验收"
                 return self.finish("forward_hold", reason)
         if update and result["gain"] <= 0:
             self.report["recent_recovery"] = True

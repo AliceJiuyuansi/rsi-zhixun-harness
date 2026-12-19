@@ -1,5 +1,77 @@
 # 训练和实验记录
 
+## lora_ver25
+
+[版本报告](../records/lora_ver25.md)记录了设备分型、验收、四折对照与资源实测。复现时先查看同父模型 Oracle 的候选差距，再决定是否花费额度训练。以下命令从仓库根目录运行。使用 Python 3.11、NumPy 1.26.4 和官方 SDK 1.0.10。DATA 指向 v4 数据，CHECKPOINTS 指向三项官方起点的本地训练产物，LOG 为全新私有目录。AB_LABELS 为此前从公开训练文件生成的 risk 反事实标签目录，构建方法见 ver20 段落。只读取校验过的 A、B 标签，C 从原始训练文件重新生成。各变量均使用绝对路径。
+
+```bash
+set -e
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+python finals/package.py all
+(cd finals/dist && sha256sum -c ../SHA256SUMS)
+python finals/test_v25.py
+python finals/test_v25_a.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+python finals/training/oracle_v25.py "$DATA" > "$LOG/oracle.json"
+for schedule in sparse early middle late; do
+  python finals/training/replay_c_v23.py "$DATA" "$LOG/sdk-$schedule" "$schedule" --versions v25
+done
+python finals/training/clock_controls_v24.py "$DATA" "$LOG/sdk-sparse" "$LOG/controls" --version v25
+python finals/training/transfer_v22.py "$DATA" lora_ver25 --action A7 > "$LOG/public-A7.json"
+python finals/training/bench_a25.py "$DATA" --include-b --repeats 3 > "$LOG/bench.json"
+for seed in 41825 41826 41827 41828 41829; do
+  for v in 24 25; do
+    python finals/training/robust_v21.py "$DATA" "lora_ver$v" --blocks --seed "$seed" > "$LOG/stress-$seed-$v.jsonl"
+  done
+  python finals/training/robust_v21.py --blocks --compare "$LOG/stress-$seed-24.jsonl" "$LOG/stress-$seed-25.jsonl" > "$LOG/stress-$seed.json"
+done
+python finals/training/panel_v25.py "$DATA" "$AB_LABELS" "$LOG/panel"
+```
+
+Oracle 的比较动作共用同一父模型，下一步固定沿主动作继续。每段事后择优的结果只用于量化单步选择空间。随机窗口压力测试每次只尝试 joint，不重试。单设备与混流的误差各按设备等权汇总。交错组只剩两台训练设备，因此也测试了来源不足时的退路。
+
+推荐权重 lv25-abc-types-r16-e5-s2525 训练时使用了分型实验最早的源码快照。最终发布增加两台来源时的偏态退路和验收逻辑，只有 [device_prior.py](../variants/lora_ver25_types/src/device_prior.py) 与 [device_state.py](../variants/lora_ver25_types/src/device_state.py) 两个文件发生变化。两次生成的 meta.json 逐字节相同，Oracle 除 ZIP 标识外也完全一致。下面可在单独目录重建训练源码快照，SHA-256 应为 `9c743176eaa970606941830ef81d3ce1931fb039eef8f32f7d889003208401d4`。提交时请使用发布包，校验值见 SHA256SUMS。
+
+```bash
+(cd finals && python - "$LOG/training-source" <<'PY'
+from pathlib import Path
+import package
+import sys
+for f in ("device_prior", "device_state"):
+    path = f"src/{f}.py"
+    package.PACKAGES["lora_ver25"][path] = "variants/lora_ver25_types/"+path
+package.build("lora_ver25", Path(sys.argv[1]))
+PY
+)
+```
+
+以下按最终包复现五遍训练所用的同一批监督样本和提示。复现另一组 fleet 实验时改用批量 56、种子 3525、3 遍，另建实验目录和名称。
+
+下面是收费操作。PT 指向装有 PyTRiO 并完成登录的解释器，TOK 为基础模型分词器目录。运行时设置未使用过的 NAME。不要把实验目录、数据、身份信息或真实回执放入公开仓库。
+
+```bash
+name="$NAME"
+"$PT" -B finals/training/sampler.py train "$LOG/panel" "$TOK" "$LOG" "$name" \
+  --rank 16 --lr .0001 --epochs 5 --seed 2525 --batch 48 --execute
+"$PT" -B finals/record_sampler.py "$LOG/$name" "$LOG/samplers" "$name"
+"$PT" -B finals/training/sampler.py compare "$LOG/panel" "$TOK" "$LOG" "$name" --only sampler --execute
+weights="$LOG/$name/weights.json"
+for mode in live native; do
+  opts=()
+  if [ "$mode" = native ]; then opts=(--native); fi
+  for i in 0 1 2 3; do
+    python finals/training/brief_sdk_v21.py "$DATA" "$LOG/$mode/v25-$i" "$weights" "$TOK" "$PT" v25 --device "$i" "${opts[@]}" --execute
+  done
+  python finals/training/audit_folds_v22.py "$LOG/$mode" "$weights" --versions 25 > "$LOG/$mode-folds.json"
+done
+python finals/training/live_ab_v25.py "$DATA" "$LOG/live-ab" "$weights" "$TOK" "$PT" --execute
+```
+
+live 加入合成运维说明以匹配 ver24 的实验设置。native 直接使用 ZIP 原始提示。每组都重新请求新 Sampler。只有正式平台能够给出真实分数。
+
 ## lora_ver24
 
 [版本报告](../records/lora_ver24.md)包含新架构、两次新微调的选择和局限。只在训练文件内构造动作监督。A/B 标签来自已有的公开训练反事实缓存，AB_LABELS 指向包含 meta.json 和 audit.json 的 risk 目录。只取 A、B 记录，缓存的来源和构造方法见下方 ver20 实验。PT 为已安装 PyTRiO 且已登录的 Python 解释器，TOK 指向 Qwen3.5-4B 分词器目录。DATA、CHECKPOINTS 和 LOG 使用绝对路径。
