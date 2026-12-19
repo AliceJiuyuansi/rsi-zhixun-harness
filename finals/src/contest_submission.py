@@ -254,7 +254,12 @@ class Session:
                             result["update_kind"] = "directional_forecast"
                 if self.meta["profile"] == "C":
                     h = child.meta["signal_v5"]
-                    result.update(update_kind=h.get("method", "degradation_population"),
+                    region = h.get("regional")
+                    result.update(update_kind=h.get("method", "starter_prior"),
+                                  healthy_mlp=h["healthy_mlp"], low_wear=bool(h.get("limit")),
+                                  limit_only=bool(h.get("limit_only")),
+                                  region=region[1:] if region else None,
+                                  regional_gain=h.get("regional_gain"),
                                   clock=h.get("clock", h["typical"]), observations=h.get("seen", 0),
                                   profiles=len(h["profiles"]), split_types=bool(h.get("types")),
                                   steps=1 if update else 2+len(h["profiles"]))

@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v25": {"B":"A2", "C":"A7"},
+POLICIES = {"v26": {"B":"A2", "C":"A7"},
+            "v25": {"B":"A2", "C":"A7"},
             "v24": {"B":"A2", "C":"A7"},
             "v23": {"B":"A2", "C":"A7"},
             "v22": {"B":"A2", "C":"A7"},
@@ -49,7 +50,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -120,10 +121,10 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
-            if policy in ("v24", "v25") and task == "C":
+            if policy in ("v24", "v25", "v26") and task == "C":
                 return next(k for k in ("typed", "pooled", "population", "guarded", "joint", "offset", "hold") if k in menu)
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -131,7 +132,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))
@@ -156,7 +157,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                                           "active_hold", "forward_hold", "invalid_hold"}
                 if index and not retry and policy != "v5":
                     expected = len(last)-len(last[::5]) if anchored else 0
-                    if policy == "v25" and task == "C" and anchored:
+                    if policy in ("v25", "v26") and task == "C" and anchored:
                         # Count all outstanding training releases since adoption.
                         expected = sum(len(g)-len(g[::5]) for g in chunks[last_adopted:index])
                     assert rec["new_train"] == expected

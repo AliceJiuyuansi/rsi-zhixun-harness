@@ -113,7 +113,9 @@ def evaluate(data, tmp):
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
+    cli.add_argument("--version", choices=("lora_ver25", "lora_ver26"), default=VERSION)
     args = cli.parse_args()
+    VERSION = args.version
     archive = ROOT/"dist"/(VERSION+".zip")
     source = digest(archive.read_bytes())
     if f"{source}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():

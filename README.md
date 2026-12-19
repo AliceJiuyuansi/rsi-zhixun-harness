@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver25**。A 采用增量复核，B 沿用原算法，C 根据工况和磨损类型分别估计剩余寿命。见[版本实验](finals/records/lora_ver25.md)、[本次微调记录](finals/records/lv25-abc-types-r16-e5-s2525.md)和[上一版](finals/records/lora_ver24.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver26**。C 在冷启动时独立保留官方起点预测，用训练设备的健康区间校正其偏差，并限制高磨损更新对低磨损样本的影响。A、B 与 [ver25](finals/records/lora_ver25.md) 保持一致。见[版本对照](finals/records/lora_ver26.md)和[沿用的微调记录](finals/records/lv25-abc-types-r16-e5-s2525.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

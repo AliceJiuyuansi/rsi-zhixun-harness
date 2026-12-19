@@ -74,14 +74,15 @@ def worker(data, version, include_b):
 
 
 def benchmark(args):
-    runs = {key: [] for key in VERSIONS}
+    versions = args.versions
+    runs = {key: [] for key in versions}
     for index in range(args.repeats):
-        for key in VERSIONS if index % 2 == 0 else VERSIONS[::-1]:
+        for key in versions if index % 2 == 0 else versions[::-1]:
             cmd = [sys.executable, "-B", __file__, args.data, "--worker", key]
             if args.include_b and index == 0:
                 cmd.append("--include-b")
             runs[key].append(json.loads(subprocess.check_output(cmd)))
-        left, right = (runs[key][-1] for key in VERSIONS)
+        left, right = (runs[key][-1] for key in versions)
         assert left["A"] == right["A"] and left["calls"] == right["calls"] == 10
         if args.include_b and index == 0:
             assert left["B"] == right["B"]
@@ -94,7 +95,9 @@ if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--worker", choices=VERSIONS, help=argparse.SUPPRESS)
+    allowed = (*VERSIONS, "lora_ver26")
+    cli.add_argument("--versions", nargs=2, default=VERSIONS, choices=allowed)
+    cli.add_argument("--worker", choices=allowed, help=argparse.SUPPRESS)
     cli.add_argument("--include-b", action="store_true")
     cli.add_argument("--repeats", type=int, default=3)
     args = cli.parse_args()

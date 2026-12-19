@@ -1,4 +1,4 @@
-"""Type the gas path before choosing a cold prior or a streaming device clock."""
+"""Cold-start experts and bounded device updates for C."""
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -10,10 +10,11 @@ import device_prior
 import life_state as core
 from life_state import sections, UPDATE
 import thermal
+import starter_guard as guard
 
 INITIAL = {"A7": {"family": "typed", "risk": "adaptive"},
            "A5": {"family": "typed", "risk": "pooled"}}
-WIDTH = 10
+WIDTH = 11
 
 
 def fit(parent, train, spec):
@@ -27,8 +28,13 @@ def fit(parent, train, spec):
         h = child.meta["signal_v5"]
         z = core._flight(h, x)-h["mean"]
         groups = [g for g in sections(y) if len(g) >= 12 and np.ptp(y[g]) > 0.]
-        h.update(transfer=25, spec=spec, thermal=thermal.fit_type(h, z))
+        h.update(transfer=26, spec=spec, thermal=thermal.fit_type(h, z))
         h.update(device_prior.fit(h, z, groups))
+        # The official starter stays frozen. Give each trajectory a single
+        # vote in its healthy reference, regardless of the number of flights.
+        start = parent.predict(x[:, :18])
+        h["healthy_mlp"] = float(np.mean([
+            start[g[y[g] >= .75*y[g].max()]].mean() for g in groups]))
         # Complete the last binned knot at the measured end of each lifetime.
         wear = z @ h["axis"]-h["origin"]
         for (knots, labels), group in zip(h["curves"], groups, strict=True):
@@ -48,6 +54,8 @@ def fit(parent, train, spec):
     child = deepcopy(parent)
     h = child.meta["signal_v5"]
     h.update(thermal.updates(h, x[m], y[m], spec["method"]))
+    h["limit"] = guard.fit_limit(h, x[m], y[m])
+    h["limit_only"] = False
     h["consumed"].extend(k.hex() for k, used in zip(train.get("keys", ()), m) if used)
     h["train"] = train["sha256"]
     return child
@@ -59,30 +67,33 @@ def project(model, x):
     z = core._flight(h, x)-h["mean"]
     q = p[:, 1]
     cold, novelty, vote = device_prior.predict(h, q, z @ h["auxiliary"], p[:, 0], p[:, 4])
+    heat = thermal.score(h, z, q)
+    starter = guard.cold(h, p, novelty, vote, heat, cold.copy())
     if h["spec"]["risk"] == "pooled":
         cold += .5*(1.-novelty)*(p[:, 0]-cold)
     p[:, 0] = np.where(p[:, 6], cold, p[:, 5])
-    return np.column_stack((p, thermal.score(h, z, q), novelty, vote))
+    return np.column_stack((p, heat, novelty, vote, np.where(p[:, 6], starter, p[:, 5])))
 
 
 def predict(h, p):
     if p.ndim != 2 or p.shape[1] != WIDTH or not np.isfinite(p).all():
         raise ValueError("invalid device projection")
-    return thermal.predict(h, p)
+    return guard.predict(h, p)
 
 
 def transfer(h, x, y, method):
-    # Test extrapolation to lower RUL inside a release. A singleton
-    # contributes no evidence for changing the prior.
+    # Compare like-for-like long clocks on the lower-RUL half of this release.
+    # The actual parent and child (including any cold or regional readouts)
+    # are evaluated separately on the same validation rows.
     order = np.argsort(-y, kind="stable")
     if len(y) < 2:
         return [0., 0.]
     fit, held = np.array_split(order, 2)
     probe = dict(h, **thermal.updates(h, x[fit], y[fit], method))
-    return [float(np.sqrt(np.mean((predict(model, x[held])-y[held])**2))) for model in (h, probe)]
+    return [float(np.sqrt(np.mean((thermal.predict(model, x[held])-y[held])**2))) for model in (h, probe)]
 
 
-def review(parent, child, train, before, val):
+def _review(parent, child, train, before, val):
     import drift
     m = train["new"] & (train["x"][:, 6] > 0.)
     x, y = train["x"][m], train["y"][m]
@@ -130,3 +141,39 @@ def evidence(parent, train):
     snr = x[:, 1]/max(h["noise"], .001)
     return [len(y), h.get("seen", 0), float(np.median(e)), float(np.ptp(y)),
             float(np.mean(x[:, 8])), float(np.mean(x[:, 9])), float(snr.mean()), float(np.ptp(snr))]
+
+
+def review(parent, child, train, before, val):
+    measured, verdict = _review(parent, child, train, before, val)
+    h, c = (v.meta["signal_v5"] for v in (parent, child))
+    if verdict["passed"]:
+        return measured, verdict
+    # The same fit can supply a low-wear ceiling when its global rate is
+    # unreliable. Do not displace an already deployed long clock with it.
+    if c.get("limit") and ("posterior" not in h or h.get("limit_only")):
+        import drift
+        child.meta["signal_v5"] = dict(c, limit_only=True)
+        alt = drift.measure(child, val)
+        if (alt["rmse"] <= before["rmse"]*1.08 and alt["worst_loss"] <= before["worst_loss"]*1.20
+                and alt.get("fresh_rmse", 0.) <= before.get("fresh_rmse", 0.)+2.):
+            verdict.update(passed=True, validation=True, reason="pass", risk=None,
+                           limit_only=True, unrestricted_rmse=measured["rmse"])
+            return alt, verdict
+        child.meta["signal_v5"] = c
+    if verdict["validation"]:
+        return measured, verdict
+    x = train["x"][train["new"] & (train["x"][:, 6] > 0.)]
+    trial = guard.localize(h, c, x)
+    if trial is None:
+        return measured, verdict
+    # Test discrete readouts of the same fit, without relaxing the checks.
+    # A damped update also has to beat the deployed model on new audit rows.
+    for gain in (1., .5, .25):
+        child.meta["signal_v5"] = dict(trial, regional_gain=gain)
+        filtered, checked = _review(parent, child, train, before, val)
+        improves = filtered.get("fresh_rmse", filtered["rmse"]) < before.get("fresh_rmse", before["rmse"])
+        if checked["passed"] and checked["validation"] and (gain == 1. or improves):
+            checked.update(regional=True, regional_gain=gain, unrestricted_rmse=measured["rmse"])
+            return filtered, checked
+    child.meta["signal_v5"] = c
+    return measured, verdict

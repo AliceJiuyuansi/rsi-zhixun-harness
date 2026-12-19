@@ -1,5 +1,59 @@
 # 训练和实验记录
 
+## lora_ver26
+
+[版本报告](../records/lora_ver26.md)记录 C 的冻结起点消融、分段验收和真实推理结果。使用 ver25 的持久化适配器。本版没有训练新 LoRA。下列 Bash 命令在仓库根目录运行，依赖和 DATA、CHECKPOINTS 与 ver25 一致。LOG 和 OLD 分别指向两个全新的私有目录，均使用绝对路径。不要提交原始样本、私有路径、服务回执或模型。
+
+```bash
+set -e
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG" "$OLD"
+python finals/package.py all
+(cd finals/dist && sha256sum -c ../SHA256SUMS)
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+python finals/test_v25.py
+python finals/test_v26.py
+python finals/training/starter_oracle_v26.py "$DATA" > "$LOG/starter-ablation.json"
+python finals/training/bench_a25.py "$DATA" --versions lora_ver25 lora_ver26 --include-b --repeats 1 > "$LOG/bench.json"
+for n in 25 26; do
+  out="$LOG"
+  if [ "$n" = 25 ]; then out="$OLD"; fi
+  python finals/training/oracle_v25.py "$DATA" --version "lora_ver$n" > "$out/oracle.json"
+  python finals/training/transfer_v22.py "$DATA" "lora_ver$n" --action A5 > "$out/public-A5.json"
+  python finals/training/transfer_v22.py "$DATA" "lora_ver$n" --action A7 > "$out/public-A7.json"
+  for mode in sparse early middle late; do
+    python finals/training/replay_c_v23.py "$DATA" "$out/sdk-$mode" "$mode" --versions "v$n"
+  done
+  for s in 41825 41826 41827 41828 41829 62361 62362; do
+    dest="$out"
+    if [ "$s" -gt 41829 ]; then dest="$LOG"; fi
+    python finals/training/robust_v21.py "$DATA" "lora_ver$n" --blocks --seed "$s" > "$dest/stress-$s-$n.jsonl"
+  done
+done
+python finals/training/clock_controls_v24.py "$DATA" "$LOG/sdk-sparse" "$LOG/controls" --version v26
+```
+
+下面的真实回放会产生付费调用。W 指向已登记的 lv25-abc-types-r16-e5-s2525 私有 weights.json，TOK 指向本地分词器，PT 为 PyTRiO 环境的 Python。原实验复用了已留存的 ver25 两组结果，审计时给最后一条命令附加 `--old-prefix types-`。从空目录复现两组版本共 160 次调用，只重跑 ver26 为 80 次。采样结果可能变化。
+
+```bash
+for n in 25 26; do
+  out="$LOG"
+  if [ "$n" = 25 ]; then out="$OLD"; fi
+  for mode in native live; do
+    opts=()
+    if [ "$mode" = native ]; then opts=(--native); fi
+    for i in 0 1 2 3; do
+      python finals/training/brief_sdk_v21.py "$DATA" "$out/$mode/v$n-$i" "$W" "$TOK" "$PT" "v$n" "${opts[@]}" --device "$i" --execute
+    done
+  done
+done
+python finals/training/audit_v26.py "$OLD" "$LOG" "$W" > "$LOG/paired-audit.json"
+```
+
+原提示和附加运维说明分开报告，不能混用。审计程序核对两版的起始检查点、训练与验证的每次释放、ZIP 和采样回执，并标出固定动作与真实选择的差异。压力测试的额外种子只改变窗口和拆分，设备仍来自同一个公开训练文件。
+
 ## lora_ver25
 
 [版本报告](../records/lora_ver25.md)记录了设备分型、验收、四折对照与资源实测。复现时先查看同父模型 Oracle 的候选差距，再决定是否花费额度训练。以下命令从仓库根目录运行。使用 Python 3.11、NumPy 1.26.4 和官方 SDK 1.0.10。DATA 指向 v4 数据，CHECKPOINTS 指向三项官方起点的本地训练产物，LOG 为全新私有目录。AB_LABELS 为此前从公开训练文件生成的 risk 反事实标签目录，构建方法见 ver20 段落。只读取校验过的 A、B 标签，C 从原始训练文件重新生成。各变量均使用绝对路径。

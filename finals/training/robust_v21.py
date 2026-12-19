@@ -138,7 +138,7 @@ def replay(data, folder, action, seed):
                 tx, ty = np.vstack((tx, projected[~mask])), np.r_[ty, y[added]]
                 vx, vy = np.vstack((vx, projected[mask])), np.r_[vy, y[fresh]]
                 digest.update(b"".join(raw[i] for i in added))
-                backlog = active.meta["signal_v5"].get("transfer") == 25
+                backlog = active.meta["signal_v5"].get("transfer") in (25, 26)
                 start = consumed if backlog else len(ty)-len(added)
                 update = TrainingSplit(x=tx, y=ty, projected=True, sha256=digest.hexdigest(),
                                        new=np.arange(len(ty)) >= start)
@@ -207,7 +207,7 @@ def compare(paths):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path, nargs="?")
-    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25"], nargs="?")
+    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26"], nargs="?")
     cli.add_argument("--root", type=Path, default=ROOT, help="finals directory containing SHA256SUMS and dist/")
     cli.add_argument("--action", choices=["A7", "A5"], default="A7")
     cli.add_argument("--blocks", action="store_true", help="12 random contiguous support intervals per fold")

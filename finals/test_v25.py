@@ -1,17 +1,33 @@
 """C routing, out-of-sample review, cache and checkpoint contracts."""
 from copy import deepcopy
 from pathlib import Path
+from importlib.util import module_from_spec, spec_from_file_location
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 
-from test_v24 import fleet, drift, selector, np, Model, TrainingSplit
-import device_state as state
+from test_v24 import fleet, selector, np, Model, TrainingSplit
 import thermal
+
+
+def frozen(name):
+    # The ver25 reviewer has one immutable readout. Exercise its own modules
+    # and keep the ver26 discrete readout tests in a separate suite.
+    path = Path(__file__).parent/"variants/lora_ver25/src"/(name+".py")
+    spec = spec_from_file_location("v25_"+name, path)
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+state, drift = frozen("device_state"), frozen("drift")
 
 
 class DeviceRouting(TestCase):
     def setUp(self):
+        modules = patch.dict("sys.modules", device_state=state, drift=drift)
+        modules.start()
+        self.addCleanup(modules.stop)
         base, tr = fleet()
         self.base, self.train = base, tr
         tr["keys"] = [k.to_bytes(16, "big") for k in range(len(tr["y"]))]

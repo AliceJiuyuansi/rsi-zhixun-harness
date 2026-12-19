@@ -62,6 +62,6 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("schedule", choices=("sparse", "early", "middle", "late"))
-    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25"), default=("v22", "v23"))
+    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26"), default=("v22", "v23"))
     cli.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
     run(cli.parse_args())

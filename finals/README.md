@@ -1,6 +1,8 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver25](records/lora_ver25.md)。A 在验证满分时只需补验追加样本，B 保留原算法，C 先做气路分型，再校准对应的设备退化状态。使用[本版微调记录](records/lv25-abc-types-r16-e5-s2525.md)对应的持久化 Sampler。见[构建与复现实验](training/README.md)。
+当前发布 [lora_ver26](records/lora_ver26.md)。仅改 C，加入冻结的官方起点专家、低磨损校正与高磨损局部更新。继续使用 [ver25 的持久化 Sampler](records/lv25-abc-types-r16-e5-s2525.md)。见[构建与复现实验](training/README.md)。
+
+[lora_ver25](records/lora_ver25.md)。A 在验证满分时只需补验追加样本，B 保留原算法，C 先做气路分型，再校准对应的设备退化状态。使用[本版微调记录](records/lv25-abc-types-r16-e5-s2525.md)对应的持久化 Sampler。见[构建与复现实验](training/README.md)。
 
 [lora_ver24](records/lora_ver24.md)。C 从传感器估计磨损，随训练数据释放更新设备寿命分布。A、B 的算法和动作接口保持原样。请选择本版本报告指定的新 LoRA，参见[训练及复核步骤](training/README.md)。
 
