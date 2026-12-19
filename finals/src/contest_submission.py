@@ -137,6 +137,10 @@ class Session:
                 import device_state as fleet
                 if train is not None:
                     obs["fleet"] = fleet.evidence(self.parent, train)
+                    if train.get("projected"):
+                        check = fleet.cold_v27.audit(self.meta["signal_v5"], train)
+                        if check is not None:
+                            self.report["cold_audit"] = check
                 elif "fleet" in cached.get("evidence", {}):
                     obs["fleet"] = cached["evidence"]["fleet"]
                 if "fleet" in obs:

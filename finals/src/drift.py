@@ -17,7 +17,7 @@ ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
 
 
 def updates(task, head, count):
-    if task == "C" and head.get("transfer") == 26:
+    if task == "C" and head.get("transfer") == 27:
         from device_state import UPDATE
         return UPDATE
     if task == "C" and head.get("transfer") == 24:
@@ -195,7 +195,7 @@ def _thermal_blend(thermal, signature, prior, initial, mix):
 def project(model, x):
     """Frozen reference and signature, plus a cold-only forecast for C fusion."""
     head, task = model.meta["signal_v5"], model.meta["profile"]
-    if task == "C" and head.get("transfer") == 26:
+    if task == "C" and head.get("transfer") == 27:
         import device_state
         return device_state.project(model, x)
     if task == "C" and head.get("transfer") == 24:
@@ -269,7 +269,7 @@ def project(model, x):
 
 def corrected(meta, projection):
     head = meta["signal_v5"]
-    if head.get("transfer") == 26:
+    if head.get("transfer") == 27:
         import device_state
         return device_state.predict(head, projection)
     if head.get("transfer") == 24:
@@ -329,7 +329,7 @@ def splits(model, data, state):
         head = meta.get("signal_v5", {})
         width = 4 if head.get("guard") or head.get("fleet") else 3 if head.get("consensus") else 2
         width += head.get("trajectories", 0) + int(head.get("cold_readout", False))
-        if head.get("transfer") == 26:
+        if head.get("transfer") == 27:
             from device_state import WIDTH as width
         elif head.get("transfer") == 24:
             from life_state import WIDTH as width
@@ -343,7 +343,7 @@ def splits(model, data, state):
             mask = np.array([k in prior for k in keys])
         else:
             mask = np.array([k not in old for k in keys])
-        if name == "train" and head.get("transfer") == 26:
+        if name == "train" and head.get("transfer") == 27:
             # A rejected candidate consumes no labels. Recompute the entire
             # outstanding set from the current training file, even on reorder.
             used = set(head["consumed"])
@@ -368,8 +368,11 @@ def save_projection(selected, splits):
 
 
 def measure(model, val):
+    return score_projection(model.meta["signal_v5"], val, corrected(model.meta, val["x"]))
+
+
+def score_projection(head, val, pred):
     y = val["y"]
-    pred = corrected(model.meta, val["x"])
     if not np.isfinite(pred).all():
         raise ValueError("nonfinite projection")
     result = _regression(y, pred)
@@ -379,7 +382,6 @@ def measure(model, val):
     result["rul_rmse"] = [rmse(g) for g in groups]
     result["worst_loss"] = max(result["rul_rmse"])
     recent = val["new"]
-    head = model.meta["signal_v5"]
     if head.get("bank") and "forecast" in head["bank"][-1]:
         result["cohort_forecast"] = True
     if head.get("bank") and "mix" in head["bank"][-1]:
@@ -469,7 +471,7 @@ def retry_delta(parent, trial):
 
 def select_update(task, parent, child, train, before, val):
     """One fit, discrete readout selection. Never use validation to fit a shift."""
-    if task == "C" and child.meta["signal_v5"].get("transfer") == 26:
+    if task == "C" and child.meta["signal_v5"].get("transfer") == 27:
         import device_state
         return device_state.review(parent, child, train, before, val)
     if task == "C" and child.meta["signal_v5"].get("transfer") == 24:

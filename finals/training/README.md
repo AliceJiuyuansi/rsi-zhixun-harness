@@ -1,5 +1,62 @@
 # 训练和实验记录
 
+## lora_ver27
+
+[冷启动对照报告](../records/lora_ver27.md)使用公开训练设备的逐台留出、随机区间、受控扰动及公开验证回放。沿用 [ver25 的微调权重](../records/lv25-abc-types-r16-e5-s2525.md)。以下固定动作回放不访问采样服务。各首轮动作独立运行，有新数据时选择联合更新，动作不可用时保留父模型，实际验收仍由包内代码执行。
+
+从仓库根目录运行。使用 Python 3.11、NumPy 1.26.4 和官方 SDK 1.0.10。DATA 指向含 A、B、C 的 v4 数据目录，CHECKPOINTS 指向用官方起点代码从零训练的三份检查点所在目录，LOG 为新的私有输出目录，均使用绝对路径。不要把回放目录加入 Git。
+
+```bash
+set -eu
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+cd finals
+python package.py all
+(cd dist && sha256sum -c ../SHA256SUMS)
+python check_inputs.py "$DATA" "$CHECKPOINTS"
+for f in test_*.py; do
+  case "$f" in
+    test_v5.py) python "$f" "$DATA" "$CHECKPOINTS" ;;
+    test_v6.py) python "$f" "$DATA" ;;
+    *) python "$f" ;;
+  esac
+done
+python training/stress_c_v27.py "$DATA" > "$LOG/stress.json"
+python training/starter_oracle_v26.py "$DATA" --versions lora_ver26 lora_ver27 > "$LOG/oracle.json"
+for a in A5 A7; do
+  for mode in sparse early middle late; do
+    python training/replay_c_v23.py "$DATA" "$LOG/$a-$mode" "$mode" --versions v26 v27 --action "$a"
+  done
+  for v in 26 27; do
+    python training/transfer_v22.py "$DATA" "lora_ver$v" --action "$a" --full-only > "$LOG/full-$v-$a.json"
+    for seed in 62361 62362 270331 270332; do
+      python training/robust_v21.py "$DATA" "lora_ver$v" --action "$a" --blocks --seed "$seed" > "$LOG/$a-$seed-$v.jsonl"
+    done
+  done
+  for seed in 62361 62362 270331 270332; do
+    python training/robust_v21.py --blocks --compare "$LOG/$a-$seed-26.jsonl" "$LOG/$a-$seed-27.jsonl" > "$LOG/$a-$seed-pair.json"
+  done
+done
+python training/summary_c_v27.py "$LOG" > "$LOG/summary.json"
+python training/summary_c_v27.py "$LOG" --seeds 270331 270332 > "$LOG/added.json"
+# Optional timing repeats, alternating the first package on each fold.
+mkdir -p "$LOG/timing"
+for a in A5 A7; do
+  for i in 0 1 2 3; do
+    order="v26 v27"
+    if ((i % 2 == 0)); then order="v27 v26"; fi
+    for v in $order; do
+      python training/replay_c_v23.py "$DATA" "$LOG/timing/$a-$v-$i" sparse --worker "$v" "$i" --action "$a"
+    done
+  done
+done
+python training/bench_a25.py "$DATA" --versions lora_ver26 lora_ver27 --include-b --repeats 1 > "$LOG/bench.json"
+```
+
+压力实验只修改解码后的气路统计量，保持三个辅助方向、原始热通道及独立 MLP 输入不变。温度残差可以随磨损估计而变化。随机日程只使用训练文件，验证文件不参与特征拟合或残差估计。公开验证的前五条和等距起点都仅为诊断切片。
+
 ## lora_ver26
 
 [版本报告](../records/lora_ver26.md)记录 C 的冻结起点消融、分段验收和真实推理结果。使用 ver25 的持久化适配器。本版没有训练新 LoRA。下列 Bash 命令在仓库根目录运行，依赖和 DATA、CHECKPOINTS 与 ver25 一致。LOG 和 OLD 分别指向两个全新的私有目录，均使用绝对路径。不要提交原始样本、私有路径、服务回执或模型。

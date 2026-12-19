@@ -1,5 +1,5 @@
 {
-  "lora_ver26": {
+  "lora_ver27": {
     "src/ims.py": "src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "src/contest_submission.py",
@@ -18,6 +18,30 @@
     "src/flight.py": "src/flight.py",
     "src/a_fast.py": "src/a_fast.py",
     "src/device_state.py": "src/device_state.py",
+    "src/device_prior.py": "src/device_prior.py",
+    "src/thermal.py": "src/thermal.py",
+    "src/starter_guard.py": "src/starter_guard.py",
+    "src/cold_v27.py": "src/cold_v27.py"
+  },
+  "lora_ver26": {
+    "src/ims.py": "src/ims.py",
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver26/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver26/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/signals.py": "src/signals.py",
+    "src/drift.py": "variants/lora_ver26/src/drift.py",
+    "src/adaptation.py": "src/adaptation.py",
+    "src/forward_gate.py": "src/forward_gate.py",
+    "src/life_state.py": "src/life_state.py",
+    "src/flight.py": "src/flight.py",
+    "src/a_fast.py": "src/a_fast.py",
+    "src/device_state.py": "variants/lora_ver26/src/device_state.py",
     "src/device_prior.py": "src/device_prior.py",
     "src/thermal.py": "src/thermal.py",
     "src/starter_guard.py": "src/starter_guard.py"

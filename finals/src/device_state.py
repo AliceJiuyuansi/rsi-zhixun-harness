@@ -11,6 +11,7 @@ import life_state as core
 from life_state import sections, UPDATE
 import thermal
 import starter_guard as guard
+import cold_v27
 
 INITIAL = {"A7": {"family": "typed", "risk": "adaptive"},
            "A5": {"family": "typed", "risk": "pooled"}}
@@ -28,11 +29,12 @@ def fit(parent, train, spec):
         h = child.meta["signal_v5"]
         z = core._flight(h, x)-h["mean"]
         groups = [g for g in sections(y) if len(g) >= 12 and np.ptp(y[g]) > 0.]
-        h.update(transfer=26, spec=spec, thermal=thermal.fit_type(h, z))
+        h.update(transfer=27, spec=spec, thermal=thermal.fit_type(h, z))
         h.update(device_prior.fit(h, z, groups))
         # The official starter stays frozen. Give each trajectory a single
         # vote in its healthy reference, regardless of the number of flights.
         start = parent.predict(x[:, :18])
+        h["cold_band"] = cold_v27.fit(h, train, groups, start)
         h["healthy_mlp"] = float(np.mean([
             start[g[y[g] >= .75*y[g].max()]].mean() for g in groups]))
         # Complete the last binned knot at the measured end of each lifetime.
@@ -78,6 +80,9 @@ def project(model, x):
 def predict(h, p):
     if p.ndim != 2 or p.shape[1] != WIDTH or not np.isfinite(p).all():
         raise ValueError("invalid device projection")
+    # Never feed the transient correction into the limit fit or long clock.
+    if "posterior" not in h:
+        return cold_v27.components(h, p)[0]
     return guard.predict(h, p)
 
 
@@ -100,6 +105,23 @@ def _review(parent, child, train, before, val):
     h, c = (v.meta["signal_v5"] for v in (parent, child))
     old, new = transfer(h, x, y, c["method"])
     after = drift.measure(child, val)
+    ok, safe, identifiable, resolution = _screen(h, x, y, old, new, before, after)
+    reference = None
+    if ok and "posterior" not in h:
+        # Do not promote a permanent clock solely because a transient
+        # correction made its comparator weaker. Use the same audit rows.
+        pilot = drift.score_projection(h, val, guard.predict(h, val["x"]))
+        reference, _, _, _ = _screen(h, x, y, old, new, pilot, after)
+        ok = ok and reference
+    return after, dict(passed=ok, validation=bool(safe), forward_rmse=[old, new],
+                       reference_passed=reference,
+                       resolved=bool(identifiable), cycle_noise=float(resolution),
+                       clock=c["clock"], seen=c["seen"], method=c["method"],
+                       reason="pass" if ok else "validation" if not safe else "reference" if reference is False else "transfer",
+                       risk=None if ok else "transfer")
+
+
+def _screen(h, x, y, old, new, before, after):
     safe = all(k not in before or after[k] <= factor*before[k]+1.e-8
                for k, factor in (("rmse", 1.20), ("historic_rmse", 1.20), ("worst_loss", 1.40)))
     fresh = after.get("fresh_rmse", after["rmse"])
@@ -120,11 +142,7 @@ def _review(parent, child, train, before, val):
         safe = (after["rmse"] <= 1.20*before["rmse"]+margin
                 and after["worst_loss"] <= 1.40*before["worst_loss"]+margin)
         ok = bool(len(y) >= 2 and safe and (new <= old+1.5*resolution or fresh < prior+resolution))
-    return after, dict(passed=ok, validation=bool(safe), forward_rmse=[old, new],
-                       resolved=bool(identifiable), cycle_noise=float(resolution),
-                       clock=c["clock"], seen=c["seen"], method=c["method"],
-                       reason="pass" if ok else "validation" if not safe else "transfer",
-                       risk=None if ok else "transfer")
+    return ok, safe, identifiable, resolution
 
 
 def evidence(parent, train):

@@ -161,7 +161,7 @@ def audit(data, versions):
                 best = np.argmin(np.abs(values), axis=1, keepdims=True)
                 result["three_way_switch"][v] = metrics(np.take_along_axis(values, best, axis=1)[:, 0])
             if len(rows) == 2:
-                a, b = (rows[v] for v in VERSIONS)
+                a, b = (rows[v] for v in sorted(rows))
                 result["changes"] = {name: changes(starter, a[:, j], b[:, j])
                                      for j, name in enumerate(ACTIONS, 1)}
             if k == 0 and "lora_ver26" in workers:
@@ -181,7 +181,7 @@ if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--versions", choices=VERSIONS, nargs="+", default=VERSIONS)
+    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27"), nargs="+", default=VERSIONS)
     cli.add_argument("--worker", nargs=2, help=SUPPRESS)
     args = cli.parse_args()
     if args.worker:

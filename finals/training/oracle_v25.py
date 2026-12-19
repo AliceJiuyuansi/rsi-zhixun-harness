@@ -113,7 +113,7 @@ def evaluate(data, tmp):
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--version", choices=("lora_ver25", "lora_ver26"), default=VERSION)
+    cli.add_argument("--version", choices=("lora_ver25", "lora_ver26", "lora_ver27"), default=VERSION)
     args = cli.parse_args()
     VERSION = args.version
     archive = ROOT/"dist"/(VERSION+".zip")

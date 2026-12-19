@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver26](records/lora_ver26.md)。仅改 C，加入冻结的官方起点专家、低磨损校正与高磨损局部更新。继续使用 [ver25 的持久化 Sampler](records/lv25-abc-types-r16-e5-s2525.md)。见[构建与复现实验](training/README.md)。
+当前发布 [lora_ver27](records/lora_ver27.md)。仅改 C，在陌生工况下校正冷启动预测，保留未修正的对照预测用于长期模型验收。继续使用 [ver25 的持久化 Sampler](records/lv25-abc-types-r16-e5-s2525.md)。见[构建与复现实验](training/README.md)。
 
 ## 现场赛目录速查
 
@@ -17,6 +17,8 @@
 现场赛开发从 `finals/` 进入。仓库根目录另有选拔赛源码和交付资料。查旧版时先按[版本名](#选择版本)定位报告，再按报告中的微调编号核对训练记录。数据、SDK、模型、原始日志、权重路径和认证信息保存在仓库之外。
 
 ## 历史发布与实验
+
+[lora_ver26](records/lora_ver26.md)。仅改 C，加入冻结的官方起点专家、低磨损校正与高磨损局部更新。继续使用 [ver25 的持久化 Sampler](records/lv25-abc-types-r16-e5-s2525.md)。见[构建与复现实验](training/README.md)。
 
 [lora_ver25](records/lora_ver25.md)。A 在验证满分时只需补验追加样本，B 保留原算法，C 先做气路分型，再校准对应的设备退化状态。使用[本版微调记录](records/lv25-abc-types-r16-e5-s2525.md)对应的持久化 Sampler。见[构建与复现实验](training/README.md)。
 
@@ -68,6 +70,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver27` | C 冷启动双向校正、长期时钟双重审核和新增训练误差记录，沿用 ver25 选择器 |
 | `lora_ver26` | C 冻结官方起点、低磨损校正与高磨损局部验收，沿用 ver25 选择器 |
 | `lora_ver25` | A 增量验证，C 工况分型、独立退化状态和前向验收，新训练动作选择器 |
 | `lora_ver24` | C 气路响应、群体寿命反演、在线估计设备退化速率，重新训练动作选择器 |
@@ -126,7 +129,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver26
+python finals/package.py lora_ver27
+python finals/test_v27.py
 python finals/test_v26.py
 python finals/test_v25.py
 python finals/test_v25_a.py

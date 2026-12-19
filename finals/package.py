@@ -52,7 +52,7 @@ def build(name, dest):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("name", choices=[*PACKAGES, "all"], default="lora_ver26", nargs="?")
+    parser.add_argument("name", choices=[*PACKAGES, "all"], default="lora_ver27", nargs="?")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     for version in sorted(PACKAGES) if args.name == "all" else [args.name]:

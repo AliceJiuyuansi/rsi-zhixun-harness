@@ -21,7 +21,7 @@ def run(args):
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
-            name = "typed" if args.version in ("v25", "v26") else "population"
+            name = "typed" if args.version in ("v25", "v26", "v27") else "population"
             return name if arm == "frozen" and name in menu else "hold"
 
         with TemporaryDirectory() as tmp:
@@ -62,6 +62,6 @@ if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     for name in ("data", "live", "output"):
         cli.add_argument(name, type=Path)
-    cli.add_argument("--version", choices=("v24", "v25", "v26"), default="v24")
+    cli.add_argument("--version", choices=("v24", "v25", "v26", "v27"), default="v24")
     cli.add_argument("--worker", nargs=2, help="internal arm and device")
     run(cli.parse_args())

@@ -95,7 +95,7 @@ if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    allowed = (*VERSIONS, "lora_ver26")
+    allowed = (*VERSIONS, "lora_ver26", "lora_ver27")
     cli.add_argument("--versions", nargs=2, default=VERSIONS, choices=allowed)
     cli.add_argument("--worker", choices=allowed, help=argparse.SUPPRESS)
     cli.add_argument("--include-b", action="store_true")
