@@ -64,7 +64,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     for key in ["data", "output", "weights", "tokenizer", "python"]:
         cli.add_argument(key, type=Path)
-    cli.add_argument("version", choices=["v20", "v21", "v22"])
+    cli.add_argument("version", choices=["v20", "v21", "v22", "v23"])
     cli.add_argument("--neutral", action="store_true")
     cli.add_argument("--execute", action="store_true", required=True, help="10 paid sampler calls")
     cli.add_argument("--device", type=int, choices=range(4), help="hold out this complete training device")

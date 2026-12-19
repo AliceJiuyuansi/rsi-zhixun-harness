@@ -121,7 +121,7 @@ def replay(data, folder, action, seed):
             if accepted:
                 tx, ty, vx, vy = initial_x, train["y"], initial_v, val["y"]
             digest = initial_hash.copy()
-            errors, adopted, reasons = [], [], []
+            errors, adopted, reasons, scales = [], [], [], []
             for stage, block in enumerate(rows.reshape(5, 5)):
                 prediction = active.predict(x[block] if accepted else x[block, :width])
                 errors.append(prediction - y[block])
@@ -145,6 +145,9 @@ def replay(data, folder, action, seed):
                 before = signals.measure(active, check)
                 _, verdict = drift.select_update("C", active, child, update, before, check)
                 if verdict["passed"] and verdict.get("validation", True):
+                    if "scale_readout" in child.meta["signal_v5"]:
+                        scales.append(dict(after=stage+1, kept=verdict.get("retained_core", False),
+                                           **child.meta["signal_v5"]["scale_readout"]))
                     active = child
                     adopted.append(stage+1)
                     reasons.append("pass")
@@ -159,7 +162,7 @@ def replay(data, folder, action, seed):
                        action=action, update="A7", count=len(rows), init_accepted=accepted,
                        initial_rmse=[parent["rmse"], trial["rmse"]], device_mse=device_mse,
                        rmse=np.sqrt(np.mean(err**2, axis=1)).tolist(), bias=err.mean(1).tolist(),
-                       adopted_after=adopted, reason=reasons)
+                       adopted_after=adopted, reason=reasons, scales=scales)
 
 
 def summarize(rows):
@@ -189,6 +192,8 @@ def compare(paths):
             raise ValueError("incomplete, duplicate or unpaired schedules")
         pairs = identities
         result = {k: rows[0][k] for k in ("version", "sha256", "action")}
+        if rows[0].get("without_scale"):
+            result["without_scale"] = True
         for group in ("single", "mixed"):
             result[group] = summarize([r for r in rows if r["group"] == group])
         output.append(result)
@@ -198,10 +203,12 @@ def compare(paths):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path, nargs="?")
-    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22"], nargs="?")
+    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23"], nargs="?")
     cli.add_argument("--root", type=Path, default=ROOT, help="finals directory containing SHA256SUMS and dist/")
     cli.add_argument("--action", choices=["A7", "A5"], default="A7")
     cli.add_argument("--blocks", action="store_true", help="12 random contiguous support intervals per fold")
+    cli.add_argument("--without-scale", action="store_true",
+                     help="offline ver23 ablation only, bypass the temporary readout")
     cli.add_argument("--seed", type=int, default=102721)
     cli.add_argument("--compare", type=Path, nargs=2, metavar=("OLD", "NEW"))
     args = cli.parse_args()
@@ -220,7 +227,13 @@ def main():
         with ZipFile(archive) as z:
             z.extractall(tmp)
         sys.path.insert(0, str(Path(tmp)/"src"))
+        if args.without_scale:
+            if args.version != "lora_ver23":
+                cli.error("only ver23 has the optional scale")
+            import cohort
+            cohort.fit_scale = lambda *args: None
         for result in replay(args.data, Path(tmp), args.action, args.seed):
+            result["without_scale"] = args.without_scale
             print(json.dumps(dict(result, version=args.version, sha256=digest), allow_nan=False))
 
 

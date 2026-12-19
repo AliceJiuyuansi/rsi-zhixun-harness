@@ -177,6 +177,11 @@ def cold_consensus(head, p, signature, thermal, initial):
 
 
 def predict(task, head, projection):
+    if task == "C" and head.get("scale_readout"):
+        from cohort import apply_scale
+        core = head.copy()
+        core.pop("scale_readout")
+        return apply_scale(head, projection, predict(task, core, projection))
     if task == "C" and head.get("trajectories"):
         if head.get("alignment", {}).get("aligned", True):
             from trajectory import read

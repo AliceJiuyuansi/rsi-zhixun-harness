@@ -81,7 +81,14 @@ def _fit(parent, train, spec, half=None):
             raise ValueError("update requires new training rows")
         head = child.meta["signal_v5"]
         if head.get("transfer") == 9:
+            if task == "C":
+                head.pop("scale_readout", None)
             adaptation.calibrate(task, head, train, spec)
+            if task == "C" and head.get("cohort") and not parent.meta["signal_v5"].get("bank"):
+                from cohort import fit_scale
+                scale = fit_scale(head, train, spec)
+                if scale:
+                    head["scale_readout"] = scale
             return child
         # Compatibility with historical checkpoints without a correction bank.
         p, signature = train["x"][train["new"]].T
@@ -147,6 +154,8 @@ def _fit(parent, train, spec, half=None):
         if (head.get("fleet") or {}).get("curves"):
             head["trajectories"] = len(head["fleet"]["curves"]["maps"])
             head["cold_readout"] = True
+            from cohort import fit_health
+            head["cohort"] = fit_health(head, train, z)
         bias = adaptation.fit_transfer(z, x[:, 46:81], y, head)
         if bias is not None:
             head["transfer_bias"] = bias
@@ -217,6 +226,9 @@ def project(model, x):
                                 # The deployed cold expert must not move the anchor
                                 # used for alignment, slopes and long-term updates.
                                 base, deployed = first
+                                if head.get("cohort"):
+                                    from cohort import cold_estimate
+                                    deployed = cold_estimate(head, x, z, out, window, curves, deployed, prior)
                                 return np.column_stack((out, signature, window, base, curves, deployed))
                             if curves is not None:
                                 return np.column_stack((out, signature, window, first, curves))
@@ -423,6 +435,9 @@ def retry_delta(parent, trial):
 
 def select_update(task, parent, child, train, before, val):
     """One fit, discrete readout selection. Never use validation to fit a shift."""
+    if task == "C" and child.meta["signal_v5"].get("scale_readout"):
+        from cohort import review_scale
+        return review_scale(parent, child, train, before, val)
     if task == "C" and child.meta["signal_v5"].get("alignment", {}).get("aligned"):
         from trajectory import review_update
         return review_update(parent, child, train, before, val)
@@ -452,6 +467,7 @@ def _persistent(model):
     from copy import copy
     view = copy(model)
     head = dict(model.meta["signal_v5"])
+    head.pop("scale_readout", None)
     head.pop("bridge", None)
     head.pop("glide", None)
     head.pop("velocity", None)

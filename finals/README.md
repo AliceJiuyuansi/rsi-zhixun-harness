@@ -1,6 +1,8 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver22](records/lora_ver22.md)。配套[原有持久化权重](records/lv20-abc-life-r16-e3-s1220.md)。见[冻结预测、配对更新和真实采样复现步骤](training/README.md)。
+当前发布 [lora_ver23](records/lora_ver23.md)。仅改变 C 的冷启动和新增数据校准。沿用 [ver20 的持久化选择器](records/lv20-abc-life-r16-e3-s1220.md)。[回放与验证](training/README.md)包含 A、B 的逐项一致性检查。
+
+[lora_ver22](records/lora_ver22.md)。配套[原有持久化权重](records/lv20-abc-life-r16-e3-s1220.md)。见[冻结预测、配对更新和真实采样复现步骤](training/README.md)。
 
 [lora_ver21](records/lora_ver21.md)。复用[ver20 的持久化选择器](records/lv20-abc-life-r16-e3-s1220.md)，不需要新权重。见[复现步骤](training/README.md)。
 

@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v22": {"B":"A2", "C":"A7"},
+POLICIES = {"v23": {"B":"A2", "C":"A7"},
+            "v22": {"B":"A2", "C":"A7"},
             "v21": {"B":"A2", "C":"A7"},
             "v20": {"B":"A2", "C":"A7"},
             "v19": {"B":"A2", "C":"A7"},
@@ -37,7 +38,8 @@ def append(path, item):
         print(json.dumps(item, allow_nan=False), file=f)
 
 
-def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, held_device=None):
+def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, held_device=None,
+           schedule="sparse"):
     archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
     if policy.startswith("v7"):
         archive = "lora_ver7.zip"
@@ -45,7 +47,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -97,7 +99,12 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
             size = len(units[held_device])
         holdout = raw[-size:]
         if sparse:
-            holdout = [holdout[i] for i in np.linspace(0, size-1, 25).round().astype(int)]
+            if schedule == "sparse":
+                subset = np.linspace(0, size-1, 25).round().astype(int)
+            else:
+                start = {"early": 0, "middle": (size-25)//2, "late": size-25}[schedule]
+                subset = range(start, start+25)
+            holdout = [holdout[i] for i in subset]
         chunks = np.array_split(np.arange(len(holdout)), 5)
         train, val = work/"train.jsonl", work/"validation.jsonl"
         train.write_bytes(b"".join(raw[:-size]))
@@ -112,7 +119,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -120,7 +127,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))

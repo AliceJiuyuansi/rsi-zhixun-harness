@@ -254,7 +254,14 @@ class Session:
                         if "downstream" in child.meta["signal_v5"]["bank"][-1]:
                             result["update_kind"] = "directional_forecast"
                     if self.meta["profile"] == "C":
-                        local = child.meta["signal_v5"]["bank"][-1]
+                        head = child.meta["signal_v5"]
+                        local = (head.get("bank") or [{}])[-1]
+                        if "scale_readout" in head or "scale_rejected" in review:
+                            result["steps"] += 1
+                        if "scale_readout" in head:
+                            result["scale_readout"] = head["scale_readout"]
+                            if not head.get("bank"):
+                                result["update_kind"] = "life_scale"
                         if "alignment" in child.meta["signal_v5"]:
                             result["alignment"] = child.meta["signal_v5"]["alignment"]
                         if local.get("mode") == "aligned":
@@ -284,6 +291,9 @@ class Session:
                     result["inverse_steps"] = 1 + int(np.unique(train["y"]).size)
                     result["steps"] += result["inverse_steps"] + 1  # support SVD
                     result["update_kind"] = "thermal_gas_consensus"
+                    if child.meta["signal_v5"].get("cohort"):
+                        result["steps"] += 1
+                        result["health_residual"] = True
                     fleet_head = child.meta["signal_v5"].get("fleet")
                     if fleet_head:
                         result.update(cold_start=fleet_head["mode"], curves=len(fleet_head["lines"]),

@@ -1,5 +1,53 @@
 # 训练和实验记录
 
+## lora_ver23
+
+[结果与局限](../records/lora_ver23.md) · [原训练回执](../records/lv20-abc-life-r16-e3-s1220.md)。在仓库根目录运行以下 Bash 命令。DATA 为官方 v4 数据目录，CHECKPOINTS 存放按官方配置从头训练的起点，LOG 为本次私有实验目录。按包逐进程隔离。前向回放先测后释放。变起点与消融只使用训练文件。
+
+```bash
+set -e
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG/scale" "$LOG/live-folds"
+python finals/package.py all
+(cd finals/dist && sha256sum -c ../SHA256SUMS)
+python finals/test_v23.py
+python finals/check_inputs.py "$DATA" "$CHECKPOINTS"
+python finals/training/check_ab_v23.py "$DATA"
+for schedule in sparse early middle late; do
+  python finals/training/replay_c_v23.py "$DATA" "$LOG/sdk-$schedule" "$schedule"
+done
+for a in A5 A7; do
+  for v in 22 23; do
+    python finals/training/transfer_v22.py "$DATA" lora_ver$v --action "$a" > "$LOG/public-$v-$a.json"
+    python finals/training/unseen_v22.py "$DATA" lora_ver$v --action "$a" --seed 271822 > "$LOG/unseen-$v-$a.jsonl"
+  done
+  python finals/training/unseen_v22.py --compare "$LOG/unseen-22-$a.jsonl" "$LOG/unseen-23-$a.jsonl" > "$LOG/unseen-$a.json"
+done
+seeds=(7683199 9413765 6335209 77231007 75311903)
+tool=finals/training/robust_v21.py
+for seed in "${seeds[@]}"; do
+  base="$LOG/scale/$seed"
+  python "$tool" "$DATA" lora_ver22 --action A5 --blocks --seed "$seed" > "$base-old.jsonl"
+  python "$tool" "$DATA" lora_ver23 --action A5 --blocks --seed "$seed" > "$base-on.jsonl"
+  python "$tool" "$DATA" lora_ver23 --action A5 --blocks --seed "$seed" --without-scale > "$base-off.jsonl"
+  python "$tool" --blocks --compare "$base-old.jsonl" "$base-on.jsonl" > "$base-paired.json"
+done
+python finals/training/audit_scale_v23.py "$LOG/scale" "${seeds[@]}" > "$LOG/scale-summary.json"
+```
+
+真实推理会产生费用。W 是原持久化 Sampler 的私有 weights.json，TOK 为配套分词器目录，PT 是已登录 PyTRiO 的 Python。可复用同一权重、同一数据的 ver22 完整回执，放入对应的 v22 目录，跳过该版本的调用。核验会检查起点、每轮数据、ZIP、权重路径、决策及原始回复。
+
+```bash
+for v in 22 23; do
+  for i in 0 1 2 3; do
+    python finals/training/brief_sdk_v21.py "$DATA" "$LOG/live-folds/v$v-$i" "$W" "$TOK" "$PT" "v$v" --device "$i" --execute
+  done
+done
+python finals/training/audit_folds_v22.py "$LOG/live-folds" "$W" --versions 22 23 > "$LOG/live-folds/paired.json"
+```
+
 ## lora_ver22
 
 [验证结果与限制](../records/lora_ver22.md) · [沿用的权重记录](../records/lv20-abc-life-r16-e3-s1220.md)。在仓库根目录用 Bash 运行。DATA 为 v4 数据目录，CHECKPOINTS 为官方 CPU 起点目录，LOG 为新建的私有实验目录。冻结时仅用剩余训练设备拟合，单独保留内部验收行。公开验证设备作为独立评估项，不参与校准。两种日程的序号仅用于离线复现。各次采样都来自同一小组设备。

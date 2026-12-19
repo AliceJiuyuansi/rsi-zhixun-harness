@@ -42,7 +42,7 @@ def fit_curves(train, groups, z):
     if min(map(len, curves)) < 2:
         return None
     lengths = [float(np.ptp(train["y"][g])) for g in groups]
-    return dict(weights=coeff.tolist(), maps=curves, length=float(np.median(lengths)),
+    return dict(weights=coeff.tolist(), maps=curves, spans=lengths, length=float(np.median(lengths)),
                 half_iqr=float(.5*np.subtract(*np.quantile(lengths, [.75, .25]))))
 
 
@@ -169,6 +169,7 @@ def read(head, x, persistent=False):
 def _core(model):
     h = dict(model.meta["signal_v5"])
     h.pop("outlook", None)
+    h.pop("scale_readout", None)
     if h.get("cold_readout") and not h.get("bank"):
         h["core_only"] = True
     view = copy(model)

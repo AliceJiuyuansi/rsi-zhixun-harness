@@ -9,11 +9,11 @@ from report_v17 import lines, load, digest
 from replay_transfer import ROOT
 
 
-def audit(folder, weights):
+def audit(folder, weights, versions=(21, 22)):
     uri = load(weights)["uri"]
     result = {}
     reference = {}
-    for v in (21, 22):
+    for v in versions:
         version = f"lora_ver{v}"
         archive = digest(ROOT/"dist"/(version+".zip"))
         assert f"{archive}  {version}.zip" in (ROOT/"SHA256SUMS").read_text().splitlines()
@@ -61,5 +61,6 @@ if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
     cli.add_argument("weights", type=Path)
+    cli.add_argument("--versions", nargs=2, type=int, default=(21, 22))
     args = cli.parse_args()
-    print(json.dumps(audit(args.folder, args.weights), allow_nan=False, indent=2))
+    print(json.dumps(audit(args.folder, args.weights, args.versions), allow_nan=False, indent=2))

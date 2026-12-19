@@ -27,7 +27,7 @@ from robust_v21 import FOLDS, ROOT, inner_split
 KEYS = ("version", "sha256", "action", "seed", "sigma")
 BANDS = ("0-20", "20-40", "40-60", "60-100", "all")
 SIGMA = 1.e-4  # Relative sensor perturbation for sensitivity analysis only.
-VERSIONS = ("lora_ver19", "lora_ver20", "lora_ver21", "lora_ver22")
+VERSIONS = ("lora_ver19", "lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23")
 
 
 def perturb(inputs, rng):
