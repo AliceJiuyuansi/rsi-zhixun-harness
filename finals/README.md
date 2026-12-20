@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver34](records/lora_ver34.md)。C 重构冷启动和短时更新，新[共享 LoRA](records/lv34-abc-scale-r32-e1-s3496.md) 在同父候选监督下学习选择配置。A、B 保持上一版的工业模型。见[复现步骤](training/trio_v34.md)。
+当前发布 [lora_ver35](records/lora_ver35.md)。C 在每次飞行上估计工况误差，并根据新增训练样本更新短期寿命预测。B 跳过不影响输出的波形统计。参见[小规模微调记录](records/lv35-abc-regime-r16-e2-s3529.md)与[复现步骤](training/trio_v35.md)。
 
 ## 现场赛目录速查
 
@@ -80,6 +80,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver35` | C 工况残差、短期寿命积分、分状态监督与 B 无损加速 |
 | `lora_ver34` | C 设备匹配、三种时序估计、临时读数与实际父模型复核，共享 LoRA 重新训练 |
 | `lora_ver33` | C 跨传感器冷启动与逐条验收校正，沿用 ver32 选择器 |
 | `lora_ver32` | C 条件寿命、临时动态延续、末端校准与学生模型，B 等值加速，重新训练 LoRA |
@@ -146,7 +147,10 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver34
+python finals/package.py lora_ver35
+python finals/test_v35.py
+python finals/test_b_speed_v35.py
+python finals/test_renew_v35.py
 python finals/test_v34.py
 python finals/test_engine_v34.py
 python finals/test_renew_v34.py

@@ -34,21 +34,27 @@ def predict(model, inputs):
     bands = bins.view(np.float64).reshape(128, -1)
     energy = np.einsum("ij,ij->i", bands, bands)
     out = float(((np.log(energy + 1.e-12)-mean)/scale) @ weights)+head["bias"]
-    x /= rms
-    crest = round(float(np.abs(x).max()), 9)
-    np.square(x, out=x)
-    kurtosis = round(float(np.einsum("i,i->", x, x))/len(x), 9)
-    rms = round(rms, 9)
-    a, b, c = head["threshold"]
-    severity = max(recent*relative/max(rms, 1.e-9)/a, kurtosis/b, crest/c)
     life = head["max_rul"]
     out = min(life, max(0., out))
-    out += head["spec"]["cap"]*min(1., max(0., (severity-1)*3))*min(0., head["tail"]-out)
+    # The status correction can only lower an estimate above the tail.
+    # Skip unused waveform passes when that correction is identically zero.
+    rounded = max(round(rms, 9), 1.e-9)
+    if out > head["tail"]:
+        a, b, c = head["threshold"]
+        severity = recent*relative/rounded/a
+        # Use the actual saturation test (4/3 is not exact in binary).
+        if (severity-1)*3 < 1.:
+            x /= rms
+            crest = round(float(np.abs(x).max()), 9)
+            np.square(x, out=x)
+            kurtosis = round(float(np.einsum("i,i->", x, x))/len(x), 9)
+            severity = max(severity, kurtosis/b, crest/c)
+        out += head["spec"]["cap"]*min(1., max(0., (severity-1)*3))*(head["tail"]-out)
     p = min(life, max(0., out-head.get("forward_half", 0.)))
-    signature = math.log(max(rms, 1.e-9)/max(relative, 1.e-9))
+    signature = math.log(rounded/max(relative, 1.e-9))
     if "clock_b" in head:
         from bearing_v31 import single
-        level = math.log(max(1.e-9, recent*relative/max(rms, 1.e-9)))
+        level = math.log(max(1.e-9, recent*relative/rounded))
         return single(model, head, p, signature, level, energy)
     delta = 0.
     for local in head.get("bank", []):

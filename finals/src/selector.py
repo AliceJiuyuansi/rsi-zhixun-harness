@@ -159,7 +159,7 @@ def names(obs):
     if obs["task"] == "B" and (obs.get("bearing") or "A4" in obs["choices"]):
         return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
-        extra = ({"A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
+        extra = ({"A12": "scale", "A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
                  else {"A9": "local", "A10": "balance", "A11": "pace"})
         return dict(mapping, **extra, A1="lifetime" if obs["signal"] == "init" else "carry",
                     A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
@@ -237,6 +237,13 @@ def compact_policy(obs, methods):
 def transfer_messages(obs):
     named = names(obs)
     methods = {named[k]: v for k, v in obs["choices"].items()}
+    if obs.get("lean") and obs["signal"] == "hold":
+        if list(methods) != ["hold"]:
+            raise ValueError("ambiguous hold request")
+        return [dict(role="user", content=dump(dict(task=obs["task"], choices=["hold"])))]
+    if obs.get("lean") and obs["task"] == "C" and obs.get("control"):
+        from control_v35 import compact
+        return [dict(role="user", content=dump(compact(obs, named, list(methods))))]
     if obs.get("clock") and obs["task"] == "C":
         body = dict(task="C", signal=obs["signal"], choices=list(methods))
         if obs.get("control"):

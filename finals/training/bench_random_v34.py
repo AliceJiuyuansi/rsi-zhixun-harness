@@ -32,7 +32,7 @@ def schedule(args):
     # Reuse the exact previous split generator and random number semantics.
     versions = {"v33": None}
     if not args.make_baseline:
-        versions["v34"] = None
+        versions[args.candidate] = None
     with patch.multiple(bench, FIRST=OLD, SECOND=NEW, ACTIONS=versions):
         manifest = bench.schedule(args.data)
     for version in versions:
@@ -46,12 +46,12 @@ def schedule(args):
 
 
 def fixed(obs, initial, update):
-    want = initial if obs["signal"] == "init" else update
+    want = initial if obs.get("signal") == "init" else update
     return want if want in obs["choices"] else "hold"
 
 
 def worker(args):
-    version = "v33" if args.make_baseline else "v34"
+    version = "v33" if args.make_baseline else args.candidate
     args.version = version
     args.policy = "live" if args.execute else "fixed"
     listing = json.loads((args.output/"manifest.json").read_text())
@@ -135,9 +135,10 @@ def summary(rows, versions):
                          max_host_delta=max(r["max_host_delta"] for r in group),
                          fallback=sum(r["fallback"] for r in group),
                          tokens=sum(r["tokens"] for r in group))
-    if "v34" in versions:
-        change = np.array([[r["v34"]["rmse"]-r["v33"]["rmse"],
-                            *np.subtract(r["v34"]["stages"], r["v33"]["stages"])] for r in rows])
+    if len(versions) == 2:
+        candidate = next(v for v in versions if v != "v33")
+        change = np.array([[r[candidate]["rmse"]-r["v33"]["rmse"],
+                            *np.subtract(r[candidate]["stages"], r["v33"]["stages"])] for r in rows])
         result["improved"] = (change < -1.e-7).sum(0).tolist()
         result["worsened"] = (change > 1.e-7).sum(0).tolist()
     return result
@@ -153,7 +154,7 @@ def run(args):
             references[i] = inspect(args.reference, j, "v33", packages["v33"], ("lifetime", "carry"))
     args.output.mkdir(parents=True, exist_ok=False)
     bench.write(args.output/"manifest.json", manifest)
-    version = "v33" if args.make_baseline else "v34"
+    version = "v33" if args.make_baseline else args.candidate
 
     def launch(i):
         cmd = [sys.executable, "-B", __file__, *sys.argv[1:], "--worker", str(i)]
@@ -199,12 +200,13 @@ if __name__ == "__main__":
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--make-baseline", action="store_true")
     source.add_argument("--reference", type=Path)
-    cli.add_argument("--initial", choices=("health", "curve", "robust", "lifetime"), default="curve")
+    cli.add_argument("--candidate", choices=("v34", "v35"), default="v34")
+    cli.add_argument("--initial", choices=("scale", "health", "curve", "robust", "lifetime"), default="curve")
     cli.add_argument("--update", choices=("carry", "local", "balance", "pace"), default="carry")
     cli.add_argument("--group", choices=SEEDS, default="all")
     cli.add_argument("--workers", type=int, choices=range(1, 9), default=1)
     cli.add_argument("--worker", type=int, help=SUPPRESS)
-    cli.add_argument("--execute", action="store_true", help="paid PyTRiO calls for ver34 only")
+    cli.add_argument("--execute", action="store_true", help="paid PyTRiO calls for candidate only")
     for name in ("weights", "tokenizer", "python"):
         cli.add_argument("--"+name, type=Path)
     args = cli.parse_args()

@@ -168,6 +168,9 @@ def predict(model, inputs, *, exact=False, audit=None):
         x[0, 219:255] = dynamics
     if cold:
         p[:, 17] = fleet.innovation.correction(h, p, x)
+        if "scale" in h:
+            import cold_v35
+            p[:, 18] = cold_v35.project(h, x, p)
     if audit is not None:
         audit.update(student=used, curves=int(sum(active)))
     return float(fleet.predict(h, p)[0])

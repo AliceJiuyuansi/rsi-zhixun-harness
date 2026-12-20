@@ -132,16 +132,13 @@ class Session:
             added = cached.get("new_train", 0) if cached else int(train["new"].sum())
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
-                                   self.recent, self.rnd.round_index, added, control=True)
+                                   self.recent, self.rnd.round_index, added, control=35)
             if self.meta["profile"] == "C" and any(opts.values()):
-                import device_state as fleet
                 if train is not None:
-                    import control_v34
-                    obs["fleet"] = fleet.evidence(self.parent, train)
-                    check = control_v34.audit(self.parent, train)
+                    import control_v35
+                    obs["fleet"], obs["control"], check = control_v35.observe(self.parent, train, parent_score)
                     if check is not None:
                         self.report["cold_audit"] = check
-                    obs["control"] = control_v34.state(self.parent, train, parent_score, obs["fleet"], check)
                 elif "fleet" in cached.get("evidence", {}):
                     obs.update(cached["evidence"])
                 if "fleet" in obs:
@@ -182,7 +179,7 @@ class Session:
                        val=round(self.before, 5), choices=opts)
         if self.meta["profile"] == "C":
             obs.update(clock=True, typed=True)
-        obs = sel.small(dict(obs, compact=True, word=True, route=True, robust=True))
+        obs = sel.small(dict(obs, lean=True, compact=True, word=True, route=True, robust=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
         choice, why = sel.choose(self.rnd, obs, self.calls)
@@ -271,7 +268,7 @@ class Session:
                                   profiles=len(h["profiles"]), split_types=bool(h.get("types")),
                                   lifetime=bool(h["spec"].get("lifetime")),
                                   transient=h.get("carry"), student=bool(h.get("student")),
-                                  engine=h["spec"].get("engine"), renewal=h.get("renew_method"),
+                                  engine="scale" if "scale" in h else h["spec"].get("engine"), renewal=h.get("renew_method"),
                                   steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
             self.results[key] = result

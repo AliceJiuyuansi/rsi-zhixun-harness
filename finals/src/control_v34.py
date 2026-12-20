@@ -20,7 +20,7 @@ def audit(parent, train):
     return ds.response_v30.audit(h, train)
 
 
-def state(parent, train, metrics, fleet, check=None):
+def state(parent, train, metrics, fleet, check=None, *, residual=None):
     """Only summarize what is already observable before the proposed action."""
     if not isinstance(train, TrainingSplit):
         raise ValueError("train evidence required")
@@ -44,7 +44,8 @@ def state(parent, train, metrics, fleet, check=None):
     p, y = x[mask], train["y"][mask]
     if not len(p):
         return dict(state=[0], bias="unknown")
-    residual = y-ds.predict(h, p)
+    if residual is None:
+        residual = y-ds.predict(h, p)
     med = float(np.median(residual))
     mad = float(np.median(abs(residual-med)))
     frac = float(np.mean(residual > 0.))

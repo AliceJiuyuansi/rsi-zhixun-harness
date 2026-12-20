@@ -496,9 +496,9 @@ def menu(meta, train_hash, metrics, history, number, fresh_n, *, control=False):
     if cold and task == "C":
         from device_state import INITIAL as plans
     if control and task == "C":
-        from device_state import COLD, ADAPT
+        from device_state import COLD, COLD35, ADAPT
         if cold:
-            plans = COLD
+            plans = COLD35 if control == 35 else COLD
         elif "life" in head:
             plans = ADAPT
     tried = {r["choice"] for r in history if r["train"] == train_hash

@@ -18,7 +18,7 @@ import response_v30
 import lifetime_v32 as life
 import innovation_v33 as innovation
 import engine_v34
-import renew_v34
+import renew_v35
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -26,11 +26,14 @@ INITIAL["A1"] = dict(INITIAL["A6"], lifetime=True)
 UPDATE = dict(UPDATE, A1=dict(method="joint", carry=True))
 COLD = {"A1": INITIAL["A1"], **{key: dict(INITIAL["A1"], engine=name)
                                     for key, name in (("A9", "health"), ("A10", "curve"), ("A11", "robust"))}}
-ADAPT = {**UPDATE, **renew_v34.SPECS}
+COLD35 = {"A1": INITIAL["A1"], "A12": dict(INITIAL["A1"], scale=True)}
+ADAPT = {**UPDATE, **renew_v35.SPECS}
 WIDTH = 17
 
 
 def projection_width(head):
+    if "scale" in head:
+        return WIDTH+2
     if "engine" in head:
         return WIDTH+1+engine_v34.WIDTH
     if "innovation" in head:
@@ -43,7 +46,7 @@ def fit(parent, train, spec):
         raise ValueError("verified training split required")
     x, y = train["x"], train["y"]
     if not train.get("projected"):
-        if spec not in INITIAL.values() and spec not in COLD.values():
+        if spec not in INITIAL.values() and spec not in COLD.values() and spec not in COLD35.values():
             raise ValueError("unknown fleet policy")
         child = core.fit(parent, train, core.INITIAL["A7"])
         h = child.meta["signal_v5"]
@@ -76,6 +79,11 @@ def fit(parent, train, spec):
             h["life"] = life.fit(h, train, groups)
             if spec.get("lifetime") and x.shape[1] == 257:
                 h["innovation"] = innovation.fit(h, train, groups)
+        if spec.get("scale"):
+            if "innovation" not in h:
+                raise ValueError("complete flight matrix required")
+            import cold_v35
+            h["scale"] = cold_v35.fit(h, train, groups)
         if spec.get("engine"):
             if "innovation" not in h:
                 raise ValueError("complete flight matrix required")
@@ -114,7 +122,7 @@ def fit(parent, train, spec):
     h["consumed"].extend(k.hex() for k, used in zip(train.get("keys", ()), m) if used)
     h["train"] = train["sha256"]
     if spec.get("renew"):
-        renew_v34.prepare(parent, child, train, spec)
+        renew_v35.prepare(parent, child, train, spec)
     return child
 
 
@@ -146,6 +154,12 @@ def _profile(h, x, p, z, cold, novelty, vote):
         profile = response_v30.extend(h, profile, x)
         if "innovation" in h:
             profile = np.column_stack((profile, innovation.correction(h, profile, x)))
+        if "scale" in h:
+            import cold_v35
+            shift = cold_v35.project(h, x, profile)
+            if shift.shape != (len(x),) or not np.isfinite(shift).all():
+                raise ValueError("invalid scale adjustment")
+            profile = np.column_stack((profile, shift))
         if "engine" in h:
             extra = engine_v34.project(h, x, profile)
             if extra.shape != (len(x), engine_v34.WIDTH) or not np.isfinite(extra).all():
@@ -161,13 +175,16 @@ def predict(h, p):
     if "posterior" not in h:
         if "health" in h:
             base = innovation.cold(h, p, life.cold(h, p))
+            if "scale" in h:
+                import cold_v35
+                return cold_v35.cold(h, p, base)
             return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
         base = health_v29.bridge(h, p, base)
     base = life.constrain(h.get("frontier"), p, life.read(h, p, base))
-    return renew_v34.predict(h, p, base) if h.get("renewal") else base
+    return renew_v35.predict(h, p, base) if h.get("renewal") else base
 
 
 def transfer(h, x, y, method):
@@ -229,7 +246,7 @@ def _screen(h, x, y, old, new, before, after):
     return ok, safe, identifiable, resolution
 
 
-def evidence(parent, train):
+def evidence(parent, train, *, residual=None):
     if not isinstance(train, TrainingSplit):
         raise ValueError("training data required")
     if not train.get("projected"):
@@ -244,7 +261,7 @@ def evidence(parent, train):
     x, y = train["x"][mask], train["y"][mask]
     if not len(y):
         return [0]
-    e = y-predict(h, x)
+    e = y-predict(h, x) if residual is None else residual
     snr = x[:, 1]/max(h["noise"], .001)
     info = [len(y), h.get("seen", 0), float(np.median(e)), float(np.ptp(y)),
             float(np.mean(x[:, 8])), float(np.mean(x[:, 9])), float(snr.mean()), float(np.ptp(snr))]
@@ -270,7 +287,7 @@ def _limit_safe(before, alt):
 
 def review(parent, child, train, before, val):
     if child.meta["signal_v5"].get("renew_method"):
-        return renew_v34.review(parent, child, train, before, val, _legacy_review)
+        return renew_v35.review(parent, child, train, before, val, _legacy_review)
     return _legacy_review(parent, child, train, before, val)
 
 

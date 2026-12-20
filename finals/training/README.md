@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver35
+
+[实验复现](trio_v35.md) · [模型报告](../records/lora_ver35.md) · [所选权重训练](../records/lv35-abc-regime-r16-e2-s3529.md)
+
+使用公开训练集生成按状态区分的更新代价。对照时同时看随机窗口、固定节奏、整台留出、短期读数、令牌和 CPU。私有训练回执、权重路径及数据保留在仓库外。
+
 ## lora_ver34
 
 [复现手册](trio_v34.md) · [模型对照和验收](../records/lora_ver34.md) · [实采样核验](audit_policy_v34.py)

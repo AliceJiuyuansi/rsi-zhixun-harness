@@ -39,12 +39,19 @@ def digest(body):
 
 def message(parent, train, metrics, refused=None):
     tried = [] if not refused else [dict(choice=refused[0], train=train["sha256"], steps=1, accepted=False)]
+    lean = decision.VERSION == "lora_ver35"
     choices, obs = drift.menu(parent.meta, train["sha256"], metrics, tried, 1,
-                              int(train["new"].sum()), control=True)
-    fleet = ds.evidence(parent, train)
-    check = control_v34.audit(parent, train)
+                              int(train["new"].sum()), control=35 if lean else True)
+    if lean:
+        import control_v35
+        fleet, state, check = control_v35.observe(parent, train, metrics)
+        obs.update(lean=True)
+    else:
+        fleet = ds.evidence(parent, train)
+        check = control_v34.audit(parent, train)
+        state = control_v34.state(parent, train, metrics, fleet, check)
     obs.update(choices=choices, fleet=fleet, typed=True, clock=True, word=True, voluntary=True,
-               robust=True, route=True, compact=True, control=control_v34.state(parent, train, metrics, fleet, check))
+               robust=True, route=True, compact=True, control=state)
     if refused:
         key, review, after = refused
         gain = (metrics["rmse"]-after["rmse"])/max(metrics["rmse"], 1.e-9)
@@ -129,7 +136,10 @@ def fold(job):
     units = ds.sections(y)
     if len(units) != 4 or x.shape != (len(raw), 257):
         raise ValueError("expected four public v4 training engines")
-    sources = [u for i, u in enumerate(units) if device != i]
+    # In v35 the development engine is excluded even as a source of
+    # industrial features for policy training.
+    sources = [u for i, u in enumerate(units) if device != i and
+               (decision.VERSION != "lora_ver35" or i != 3)]
     rate = (.08, .12, .16, .2)[index % 4]
     audit = np.sort(np.concatenate([rng.choice(u[1:-1], int(rate*len(u)), replace=False) for u in sources]))
     fit = np.setdiff1d(np.concatenate(sources), audit)
@@ -157,7 +167,8 @@ def fold(job):
     pred = base.predict(x[starts.ravel(), :18]).reshape(starts.shape)
     cold = {"A8": float(np.mean((pred-y[starts])**2))}
     models = {}
-    for key, spec in ds.COLD.items():
+    menu = ds.COLD35 if decision.VERSION == "lora_ver35" else ds.COLD
+    for key, spec in menu.items():
         child = ds.fit(base, t, spec)
         measured = signals.measure(child, val)
         if measured["rmse"] >= before["rmse"] or not signals.guard(before, measured):

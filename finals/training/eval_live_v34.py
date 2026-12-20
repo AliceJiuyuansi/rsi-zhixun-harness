@@ -133,7 +133,7 @@ def fold_report(folder, ref, version, stamp, uri, kind, device):
         adopted = r["model_adopted"]
         check(adopted == (r["selected_id"] != r["parent_id"]), "inconsistent adoption")
         if adopted:
-            if action in ("health", "curve", "robust"):
+            if action in ("health", "curve", "robust", "scale"):
                 check(result["engine"] == action, "different initial engine deployed")
             if action in ("local", "balance", "pace"):
                 check(result["renewal"] == review["renew"] == action, "wrong update deployed")

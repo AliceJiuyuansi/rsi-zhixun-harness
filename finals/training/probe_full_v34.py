@@ -1,6 +1,6 @@
 """Full public C starter, first action, and second decision before any new labels.
 
-Without --execute, test all four scripted cold actions independently. Live mode
+Without --execute, test all scripted cold actions independently. Live mode
 uses the actual selection twice on unchanged training and validation data.
 Optional --brief adds another independent pair with maintenance context.
 The public validation RMSE is not an estimate of the official S1 score.
@@ -51,7 +51,7 @@ def starter(data, work, reference):
 
 
 def run(args, tmp):
-    archive = ROOT/"dist"/"lora_ver34.zip"
+    archive = ROOT/"dist"/f"lora_ver{args.version}.zip"
     stamp = digest(archive)
     if f"{stamp}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("unverified archive")
@@ -68,7 +68,7 @@ def run(args, tmp):
     if decision.VERSION != archive.stem or not online_c_host():
         raise ValueError("wrong submission or host validation path")
     args.policy = "live" if args.execute else "scripted"
-    args.version = "v34"
+    args.version = f"v{args.version}"
     summary = dict(archive=stamp, mode=args.policy, starter_checked=bool(args.starter),
                    starter_validation=c_candidate_score(initial.parent, val), arms={})
     (args.output/"starter.json").write_text(json.dumps(report, allow_nan=False, indent=2)+"\n")
@@ -87,7 +87,7 @@ def run(args, tmp):
         for arm in arms:
             work = tmp/arm
             work.mkdir()
-            host = LocalRun(work, "C", "v34", initial, train, val)
+            host = LocalRun(work, "C", args.version, initial, train, val)
             results = []
             for step in (1, 2):
                 responses = []
@@ -178,7 +178,10 @@ if __name__ == "__main__":
         cli.add_argument("--"+name, type=Path)
     cli.add_argument("--execute", action="store_true", help="two paid calls per prompt setting")
     cli.add_argument("--brief", action="store_true", help="also run the extended prompt")
+    cli.add_argument("--version", type=int, choices=(34, 35), default=34)
     args = cli.parse_args()
+    if args.version == 35:
+        COLD = ("lifetime", "scale")
     if args.execute and not (args.weights and args.tokenizer and args.python):
         cli.error("--execute needs --weights --tokenizer and --python")
     if args.brief and not args.execute:

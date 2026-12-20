@@ -1,0 +1,70 @@
+"""Validate private training receipts and report only aggregate policy performance."""
+from argparse import ArgumentParser
+from collections import Counter
+import json
+from pathlib import Path
+from statistics import mean
+
+from panel_v34 import digest, selector
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def lines(path):
+    return [json.loads(s) for s in path.read_text().splitlines()]
+
+
+def audit(panel, run, archive):
+    meta = read(panel/"audit.json")
+    cfg = read(run/"config.json")
+    weights = read(run/"weights.json")
+    rows = read(panel/"meta.json")
+    assert digest(archive.read_bytes()) == cfg["archive"] == meta["archive"]
+    assert digest((panel/"meta.json").read_bytes()) == cfg["source"] == meta["sha256"]
+    train = [r for r in rows if r["split"] == "train"]
+    dev = {r["id"]: r for r in rows if r["split"] == "dev"}
+    assert [r["id"] for r in train] == cfg["ids"]
+    assert not set(cfg["ids"]).intersection(dev)
+    assert not {r["prompt"] for r in train}.intersection(r["prompt"] for r in dev.values())
+    assert all(not r["id"].startswith("c-3-") for r in train if r["task"] == "C")
+    assert all(r["id"].startswith("c-3-") for r in dev.values() if r["task"] == "C")
+    for r in rows:
+        prompt = selector.dump(selector.transfer_messages(r["obs"]))
+        assert digest(prompt.encode()) == r["prompt"] and r["label"] in r["obs"]["choices"]
+    uri = weights["uri"]
+    assert uri.startswith(f"trio://{weights['run']}/sampler_weights/") and uri.endswith("/"+run.name)
+    assert any(x["path"] == uri and x["checkpoint_type"] == "sampler"
+               for x in weights["checkpoints"]["checkpoints"])
+    history = lines(run/"train.jsonl")
+    assert all(r["run"] == weights["run"] for r in history)
+    losses = []
+    for i in range(cfg["epochs"]):
+        batches = [r for r in history if r["epoch"] == i]
+        assert sorted(v for b in batches for v in b["ids"]) == sorted(cfg["ids"])
+        assert sum(r["supervised"] for r in batches) == cfg["supervised"]
+        losses.append(sum(r["metrics"]["loss_mean"]*r["supervised"] for r in batches)/cfg["supervised"])
+    calls = lines(run/"sampler.jsonl")
+    assert len(calls) == len(dev) and {c["id"] for c in calls} == dev.keys()
+    risks, counts = [], Counter()
+    for call in calls:
+        r = dev[call["id"]]
+        assert call["model"] == uri and call["prompt"] == r["prompt"]
+        assert call["choice"] in r["obs"]["choices"]
+        if r["task"] != "C" or r["obs"]["signal"] != "update" or r["obs"].get("failed"):
+            continue
+        costs = r["effective"]
+        counts[call["choice"]] += 1
+        risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()), **costs))
+    return dict(archive=meta["archive"], panel=meta["sha256"], rank=cfg["rank"], steps=len(history),
+                examples=len(train), epochs=cfg["epochs"], supervised=cfg["supervised"],
+                epoch_loss=losses, dev=len(calls), fallback=sum(bool(c["fallback"]) for c in calls),
+                actions=counts, risk={k: mean(r[k] for r in risks) for k in risks[0]})
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser()
+    for param in ("panel", "run", "archive"):
+        parser.add_argument(param, type=Path)
+    print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))
