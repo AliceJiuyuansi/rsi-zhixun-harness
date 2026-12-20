@@ -39,7 +39,7 @@ def digest(body):
 
 def message(parent, train, metrics, refused=None):
     tried = [] if not refused else [dict(choice=refused[0], train=train["sha256"], steps=1, accepted=False)]
-    modern = decision.VERSION == "lora_ver36"
+    modern = decision.VERSION in ("lora_ver36", "lora_ver37")
     lean = modern or decision.VERSION == "lora_ver35"
     choices, obs = drift.menu(parent.meta, train["sha256"], metrics, tried, 1,
                               int(train["new"].sum()), control=36 if modern else 35 if lean else True)
@@ -82,7 +82,7 @@ def trajectory(unit, rng, count):
         if i == 0:
             start = 0
         subset = np.sort(rng.choice(unit[start:start+width], 25, replace=False))
-        if decision.VERSION == "lora_ver36":
+        if decision.VERSION in ("lora_ver36", "lora_ver37"):
             # Cover random sparse, uniform and contiguous sampling, including
             # regular releases with a missing observation at either edge.
             if i % 4 == 1:
@@ -110,7 +110,7 @@ def forward(parent, xfit, xserve, y, raw, fit, audit, blocks, offsets, name, spl
         before = drift.measure(parent, val)
         obs = message(parent, train, before)
         deployed, rejected = {"A8": parent}, []
-        if decision.VERSION == "lora_ver36":
+        if decision.VERSION in ("lora_ver36", "lora_ver37"):
             options = {k: v for k, v in obs["choices"].items() if v is not None}
         else:
             options = ds.ADAPT
@@ -153,8 +153,8 @@ def fold(job):
     units = ds.sections(y)
     if len(units) != 4 or x.shape != (len(raw), 257):
         raise ValueError("expected four public v4 training engines")
-    # In v35 the development engine is excluded even as a source of
-    # industrial features for policy training.
+    # v35/36 reserve a development engine. v37 holds out the target
+    # in every fold, retaining all other sources for the three-source gate.
     sources = [u for i, u in enumerate(units) if device != i and
                (decision.VERSION not in ("lora_ver35", "lora_ver36") or i != 3)]
     rate = (.08, .12, .16, .2)[index % 4]
@@ -185,7 +185,7 @@ def fold(job):
     cold = {"A8": float(np.mean((pred-y[starts])**2))}
     models = {}
     menu = ds.COLD35 if decision.VERSION == "lora_ver35" else ds.COLD
-    if decision.VERSION == "lora_ver36":
+    if decision.VERSION in ("lora_ver36", "lora_ver37"):
         menu = ds.menu36(None, 0)
     for key, spec in menu.items():
         child = ds.fit(base, t, spec)

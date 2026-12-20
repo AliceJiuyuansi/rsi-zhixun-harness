@@ -100,7 +100,7 @@ class Session:
 
     def read_splits(self, data):
         if self.meta["profile"] == "A":
-            from a_fast import splits
+            from a_sample_v37 import splits
             return splits(self.parent, data, self.state)
         import drift
         self.transfer_data = drift.splits(self.parent, data, self.state)
@@ -254,7 +254,15 @@ class Session:
             self.report["cache_hits"] = train["cache_hits"] + val["cache_hits"]
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
-                child = signals.fit(self.parent, train, opts[key])
+                fit_train = train
+                if self.meta["profile"] == "B" and not train.get("projected"):
+                    from b_sample_v37 import sample
+                    fit_train = sample(train)
+                if "sampling" in fit_train:
+                    self.report["sampling"] = fit_train["sampling"]
+                self.report["fit_rows"] = (int(fit_train["new"].sum()) if fit_train.get("projected")
+                                           else len(fit_train["y"]))
+                child = signals.fit(self.parent, fit_train, opts[key])
                 self.child = child
                 update = train.get("projected", False)
                 if update:

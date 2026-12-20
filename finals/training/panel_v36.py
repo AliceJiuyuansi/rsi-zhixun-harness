@@ -2,7 +2,7 @@
 
 Collect all accepted counterfactuals first. This does not start a model job.
 Compare fixed policies to a hindsight oracle on the same parents. A/B draws
-are carried over from the small ver35 panel with immutable source digest.
+are carried over from a verified panel. For v37 prepare the A/B panel anew.
 """
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
@@ -68,25 +68,53 @@ def targets(rows):
         row["label"] = min(usable, key=lambda k: (round(scores[k], 7), k != "A8", k != "A1"))
 
 
+def informative(row):
+    """A veto may make hold indistinguishable from a failed training run."""
+    costs = row["effective"]
+    lo, hi = min(costs.values()), max(costs.values())
+    if hi-lo <= .01*max(1., lo):
+        return False
+    # A rejected alternative has the exact same prediction as hold. Only
+    # supervise a voluntary hold if at least one *deployed* alternative was
+    # observably worse and none was better.
+    if row["label"] == "A8":
+        return lo >= costs["A8"]-1.e-7 and hi-lo > .05*max(1., lo)
+    return costs["A8"]-costs[row["label"]] > .01*max(1., lo)
+
+
 def build(args):
-    if decision.VERSION != "lora_ver36":
+    if decision.VERSION not in ("lora_ver36", "lora_ver37"):
         raise ValueError("wrong controller version")
-    archive = ROOT/"dist/lora_ver36.zip"
+    current = decision.VERSION == "lora_ver37"
+    archive = ROOT/"dist"/(decision.VERSION+".zip")
     stamp = digest(archive.read_bytes())
     assert f"{stamp}  {archive.name}" in (ROOT/"SHA256SUMS").read_text().splitlines()
-    prior = json.loads((args.previous/"audit.json").read_bytes())
-    body = (args.previous/"meta.json").read_bytes()
-    if (prior["policy"] != "lora_ver35" or digest(body) != prior["sha256"]
-            or prior["archive"] != digest((ROOT/"dist/lora_ver35.zip").read_bytes())):
-        raise ValueError("source panel mismatch")
     args.out.mkdir(parents=True, exist_ok=False)
+    cache = args.out/"folds.json"
     rows, trace = defaultdict(list), []
     jobs = [(args.data, i, d, args.seed, args.draws) for i in range(args.folds) for d in range(4)]
-    with ProcessPoolExecutor(args.workers) as pool:
-        for examples, data in pool.map(fold, jobs):
-            trace.extend(data)
-            for r in examples:
-                rows[r["prompt"]].append(r)
+    source = digest((args.data/"C/public/train.jsonl").read_bytes())
+    keys = dict(archive=stamp, seed=args.seed, folds=args.folds, draws=args.draws, source=source)
+    if args.cached:
+        data = json.loads(args.cached.read_bytes())
+        if data["keys"] != keys:
+            raise ValueError("wrong source or schedule")
+        trace, rows = data["trace"], data["rows"]
+    else:
+        with ProcessPoolExecutor(args.workers) as pool:
+            for examples, data in pool.map(fold, jobs):
+                trace.extend(data)
+                for r in examples:
+                    rows[r["prompt"]].append(r)
+        cache.write_text(selector.dump(dict(keys=keys, trace=trace, rows=rows)))
+    if args.collect_only:
+        return
+    prior = json.loads((args.previous/"audit.json").read_bytes())
+    body = (args.previous/"meta.json").read_bytes()
+    expected = decision.VERSION if current else "lora_ver35"
+    if (prior["policy"] != expected or digest(body) != prior["sha256"]
+            or prior["archive"] != digest((ROOT/"dist"/(expected+".zip")).read_bytes())):
+        raise ValueError("source panel mismatch")
     book = []
     for g in rows.values():
         first = g[0]
@@ -105,17 +133,22 @@ def build(args):
     rng.shuffle(book)
     for split in ("train", "dev"):
         candidates = [r for r in book if r["split"] == split]
-        for stage, cap in (("initial", 48), ("first", 120), ("later", 120), ("retry", 24)):
+        quotas = (40, 112, 96, 12) if current else (48, 120, 120, 24)
+        for stage, cap in zip(("initial", "first", "later", "retry"), quotas):
             rows = [r for r in candidates if ("retry" if r["obs"].get("failed") else phase(r)) == stage]
             if split == "dev":
                 picked.extend(rows[:16])
                 continue
+            if current:
+                # Hold-only idle states stay in the A/B schedule. Keep all
+                # development prompts, including the ambiguous decisions.
+                rows = [r for r in rows if informative(r)]
             # Repeat sparse first-release and startup prompts only. Repetitions
             # never count as independent engines, examples or measured wins.
             if rows:
                 for j in range(min(cap, len(rows)*(4 if stage in ("initial", "first") else 1))):
                     r = rows[j%len(rows)]
-                    picked.append(dict(r, id=r["id"]+"-v36-"+str(j)))
+                    picked.append(dict(r, id=r["id"]+("-v37-" if current else "-v36-")+str(j)))
     train = [r for r in picked if r["split"] == "train"]
     dev = [r for r in picked if r["split"] == "dev"]
     assert len({r["id"] for r in picked}) == len(picked)
@@ -128,6 +161,9 @@ def build(args):
                   seed=args.seed, folds=args.folds, draws=args.draws, held_out=3, states=len(book),
                   train=len(train), dev=len(dev), distribution=Counter(r["task"] for r in train),
                   targets=Counter(r["obs"]["signal"]+"-"+r["label"] for r in train if r["task"]=="C"))
+    if current:
+        result.update(held_out_role="target_only", source_engines=3,
+                      value_filter="separate actual harm from ties and vetoes")
     (args.out/"meta.json").write_bytes(data)
     (args.out/"audit.json").write_text(json.dumps(result, indent=2)+"\n")
     print(json.dumps(dict(audit=result, costs=oracle), indent=2))
@@ -139,4 +175,6 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     for key, default in dict(folds=5, draws=8, workers=5, seed=36107).items():
         p.add_argument("--"+key, type=int, default=default)
+    p.add_argument("--collect-only", action="store_true")
+    p.add_argument("--cached", type=Path)
     build(p.parse_args())

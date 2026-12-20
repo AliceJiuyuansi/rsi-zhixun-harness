@@ -19,7 +19,7 @@ import lifetime_v32 as life
 import innovation_v33 as innovation
 import engine_v34
 import renew_v35
-import renew_v36
+import renew_v37
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -40,7 +40,7 @@ def menu36(head, fresh):
         return {k: COLD36[k] for k in ('A1', 'A13')}
     menu = {k: ADAPT[k] for k in ("A1", "A9", "A10")}
     if "posterior" not in head and fresh >= 3 and "innovation" in head:
-        menu.update(renew_v36.SPECS)
+        menu.update(renew_v37.SPECS)
     return menu
 
 WIDTH = 17
@@ -119,7 +119,7 @@ def fit(parent, train, spec):
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
         return child
-    if (spec not in ADAPT.values() and spec not in renew_v36.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
+    if (spec not in ADAPT.values() and spec not in renew_v37.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
         raise ValueError("unknown policy or duplicate release")
     m = train["new"] & (x[:, 6] > 0.)
     if not m.any():
@@ -144,7 +144,7 @@ def fit(parent, train, spec):
     h["consumed"].extend(k.hex() for k, used in zip(train.get("keys", ()), m) if used)
     h["train"] = train["sha256"]
     if spec.get("renew"):
-        layer = renew_v36 if spec.get("renew36") else renew_v35
+        layer = renew_v37 if spec.get("renew36") else renew_v35
         layer.prepare(parent, child, train, spec)
     return child
 
@@ -206,7 +206,8 @@ def predict(h, p):
             base = innovation.cold(h, p, life.cold(h, p))
             if "independent" in h:
                 import cold_v36
-                return cold_v36.cold(h, p, base)
+                import cold_v37
+                return cold_v37.predict(h, p, cold_v36.cold(h, p, base))
             if "scale" in h:
                 import cold_v35
                 return cold_v35.cold(h, p, base)
@@ -216,7 +217,7 @@ def predict(h, p):
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
         base = health_v29.bridge(h, p, base)
     base = life.constrain(h.get("frontier"), p, life.read(h, p, base))
-    layer = renew_v36 if h.get("renew_method") == "arrival" else renew_v35
+    layer = renew_v37 if h.get("renew_method") == "arrival" else renew_v35
     return layer.predict(h, p, base) if h.get("renewal") else base
 
 
@@ -320,7 +321,7 @@ def _limit_safe(before, alt):
 
 def review(parent, child, train, before, val):
     if child.meta["signal_v5"].get("renew_method"):
-        layer = renew_v36 if child.meta["signal_v5"]["renew_method"] == "arrival" else renew_v35
+        layer = renew_v37 if child.meta["signal_v5"]["renew_method"] == "arrival" else renew_v35
         return layer.review(parent, child, train, before, val, _legacy_review)
     return _legacy_review(parent, child, train, before, val)
 

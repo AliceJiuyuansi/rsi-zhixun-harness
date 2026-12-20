@@ -204,7 +204,7 @@ if __name__ == "__main__":
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--make-baseline", action="store_true")
     source.add_argument("--reference", type=Path)
-    cli.add_argument("--candidate", choices=("v34", "v35", "v36"), default="v34")
+    cli.add_argument("--candidate", choices=("v34", "v35", "v36", "v37"), default="v34")
     cli.add_argument("--initial", choices=("flight", "scale", "health", "curve", "robust", "lifetime"), default="curve")
     cli.add_argument("--update", choices=("arrival", "arrival-balance", "carry", "local", "balance", "pace"), default="carry")
     cli.add_argument("--group", choices=SEEDS, default="all")

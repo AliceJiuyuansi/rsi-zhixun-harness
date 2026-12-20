@@ -47,7 +47,7 @@ def audit(panel, run, archive, spot36=False):
         losses.append(sum(r["metrics"]["loss_mean"]*r["supervised"] for r in batches)/cfg["supervised"])
     if spot36:
         from spot_v36 import sample
-        assert meta["policy"] == "lora_ver36"
+        assert meta["policy"] in ("lora_ver36", "lora_ver37")
         dev = {r["id"]: r for r in sample(rows)}
     calls = lines(run/("sampler-spot.jsonl" if spot36 else "sampler.jsonl"))
     assert len(calls) == len(dev) and {c["id"] for c in calls} == dev.keys()
@@ -75,7 +75,7 @@ def audit(panel, run, archive, spot36=False):
             # A precommitted arrival-then-local policy on the same parents.
             risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()),
                               arrival_then_local=costs["A14"], **{k:v for k,v in costs.items() if k != "A14"}))
-        elif meta["policy"] == "lora_ver36":
+        elif meta["policy"] in ("lora_ver36", "lora_ver37"):
             risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()),
                               arrival_then_local=costs["A9"], **costs))
         else:

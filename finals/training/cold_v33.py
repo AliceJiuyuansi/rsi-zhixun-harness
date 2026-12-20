@@ -58,7 +58,7 @@ def serve(checkpoint, rows):
     return pred
 
 
-def run(root, data, folder, version):
+def run(root, data, folder, version, flight=False):
     archive = root/"dist"/(version+".zip")
     stamp = digest(archive.read_bytes())
     if f"{stamp}  {archive.name}" not in (root/"SHA256SUMS").read_text().splitlines():
@@ -104,11 +104,11 @@ def run(root, data, folder, version):
         base.fit(x, y, cfg["epochs"])
         initial = work/"parent.npz"
         base.save(initial)
-        child = state.fit(base, train, state.INITIAL["A1"])
+        child = state.fit(base, train, state.COLD36["A13"] if flight else state.INITIAL["A1"])
         before = signals.measure(base, audit)
         after = signals.measure(child, audit)
         if after["rmse"] >= before["rmse"] or not signals.guard(before, after):
-            raise ValueError(f"A1 failed the initial acceptance guard in fold {i}")
+            raise ValueError(f"Cold start failed the initial acceptance guard in fold {i}")
         checkpoint = work/"model"/"model.npz"
         checkpoint.parent.mkdir()
         child.save(checkpoint)
@@ -132,12 +132,14 @@ def run(root, data, folder, version):
     return dict(archive=stamp, paired=pairs, first=results, validation=full)
 
 
-def compare(args):
+def compare(args, versions=VERSIONS):
     output = {}
-    for version in VERSIONS:
+    for version in versions:
         cmd = [sys.executable, "-B", __file__, args.data, "--root", args.root, "--worker", version]
+        if args.flight37:
+            cmd.append("--flight37")
         output[version] = json.loads(subprocess.check_output(cmd))
-    a, b = [output[v] for v in VERSIONS]
+    a, b = [output[v] for v in versions]
     if a["paired"] != b["paired"]:
         raise ValueError("unmatched source split or initial checkpoints")
     return output
@@ -149,8 +151,12 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1],
                         help="directory containing dist and SHA256SUMS")
-    parser.add_argument("--worker", choices=VERSIONS, help=argparse.SUPPRESS)
+    pair = ("lora_ver36", "lora_ver37")
+    parser.add_argument("--flight37", action="store_true", help="compare A13 with and without single-flight routing")
+    parser.add_argument("--worker", choices=(*VERSIONS, *pair), help=argparse.SUPPRESS)
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
-        report = run(args.root, args.data, Path(tmp), args.worker) if args.worker else compare(args)
+        versions = pair if args.flight37 else VERSIONS
+        report = (run(args.root, args.data, Path(tmp), args.worker, args.flight37)
+                  if args.worker else compare(args, versions))
         print(json.dumps(report, indent=2, allow_nan=False))

@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver37
+
+[复现](trio_v37.md) · [模型报告](../records/lora_ver37.md) · [训练记录](../records/lv37-abc-signal-r16-e2-s3731.md)
+
+初始候选拟合前按任务筛选。A 保留弱故障与各类工况，B 保留时间段内真实原型，C 使用全量训练和逐样本专家。按候选实际采用结果重算监督，过滤无区分力的平局。
+
 ## lora_ver36
 
 [复现](trio_v36.md) · [模型报告](../records/lora_ver36.md) · [微调记录](../records/lv36-abc-flight-r16-e2-s3617.md)

@@ -46,7 +46,7 @@ def prompt(row):
     msgs = s.transfer_messages(row["obs"]) if "signal" in row["obs"] else s.messages(row["obs"])
     assert sha256(s.dump(msgs).encode()).hexdigest() == row["prompt"]
     assert row["label"] in row["obs"]["choices"]
-    if (audit["policy"] in ("lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36") and row["task"] == "C" and row["split"] == "train"
+    if (audit["policy"] in ("lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37") and row["task"] == "C" and row["split"] == "train"
             and int(row["prompt"][:4], 16) % 4 == 0):
         # Vary the surrounding instructions without modifying the actual menu.
         from context_v21 import contextual
@@ -58,7 +58,7 @@ def prompt(row):
 def datum(row):
     text, pre = prompt(row)
     label = row["label"]
-    if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36"):
+    if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37"):
         label = s.names(row["obs"])[label]
     answer = label if row["obs"].get("word") else s.dump(dict(choice=label))
     full = text + answer + "<|im_end|>"
@@ -80,11 +80,13 @@ def train():
                tokenizer=digest(args.tokenizer/"tokenizer.json"), template=digest(args.tokenizer/"tokenizer_config.json"),
                input_tokens=sum(x[1] for x in data), supervised=sum(x[2] for x in data),
                policy=audit["policy"], archive=digest(ROOT/"dist"/(audit["policy"]+".zip")))
-    if audit["policy"] in ("lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36"):
+    if audit["policy"] in ("lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37"):
         if cfg["archive"] != audit["archive"]:
             raise ValueError("panel ZIP changed")
         cfg.update(rank=args.rank, lr=args.lr, epochs=args.epochs, batch=args.batch, seed=args.seed,
                    task="ABC", balance="deduplicated states by task, status and legal method")
+        if audit["policy"] == "lora_ver37":
+            cfg["balance"] = "AB prototypes, C held target with three other sources, separate development targets"
         if audit["policy"] == "lora_ver36":
             cfg["balance"] = "verified AB, C same-parent accepted forecast cost by release, device-disjoint development"
         if audit["policy"] == "lora_ver35":
@@ -147,8 +149,8 @@ def train():
 def compare():
     dev = [r for r in rows if r["split"] == "dev"]
     if args.spot36:
-        if args.only != "sampler" or args.reference or audit["policy"] != "lora_ver36":
-            raise ValueError("spot36 only supports the current v36 sampler")
+        if args.only != "sampler" or args.reference or audit["policy"] not in ("lora_ver36", "lora_ver37"):
+            raise ValueError("spot36 only supports v36 or v37 samplers")
         from spot_v36 import sample
         dev = sample(dev)
     cfg = read(run/"config.json")
@@ -180,24 +182,24 @@ def compare():
             _, ids = prompt(row)
             start = time.monotonic()
             result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=trio.SamplingParams(
-                max_tokens=2 if audit["policy"] == "lora_ver36" and row["obs"]["signal"] == "hold" else 10 if (audit["policy"] in ("lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36") and (row["task"] == "C" or
+                max_tokens=2 if audit["policy"] in ("lora_ver36", "lora_ver37") and row["obs"]["signal"] == "hold" else 10 if (audit["policy"] in ("lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37") and (row["task"] == "C" or
                      (row["task"] == "B" and row["obs"].get("failed")))) else 40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
             seq, = result.sequences
             raw = seq.text if seq.text is not None else tok.decode(seq.tokens)
             allowed = {k: k for k in row["obs"]["choices"]}
-            if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36"):
+            if audit["policy"] in ("lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37"):
                 names = s.names(row["obs"])
                 allowed = {names[k]: k for k in allowed}
             label, error = (s.parse_method if row["obs"].get("word") else s.parse)(raw, allowed)
             choice = allowed.get(label, "A0")
             if error and "signal" in row["obs"]:
-                if audit["policy"] in ("lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36") and "A8" in row["obs"]["choices"]:
+                if audit["policy"] in ("lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37") and "A8" in row["obs"]["choices"]:
                     choice = "A8"
                 else:
                     choice = next(iter(row["obs"]["choices"]))
             elif error and row["task"] == "C":
                 choice = row["obs"]["c_policy"]["default"]
-            if (error and audit["policy"] in ("lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36") and row["task"] == "C"
+            if (error and audit["policy"] in ("lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37") and row["task"] == "C"
                     and row["obs"].get("robust") and "A7" in allowed.values()):
                 choice = "A7"  # Match the robust fallback in selector.choose.
             if "effective" in row:
@@ -238,7 +240,7 @@ if __name__ == "__main__":
         raise ValueError("sampler name")
     run = args.output / args.name
     audit = read(args.panel/"audit.json")
-    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36")
+    assert audit["sha256"] == digest(args.panel/"meta.json") and audit["policy"] in ("lora_ver4", "lora_ver6", "lora_ver10", "lora_ver14", "lora_ver16", "lora_ver17", "lora_ver18", "lora_ver19", "lora_ver20", "lora_ver24", "lora_ver25", "lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32", "lora_ver34", "lora_ver35", "lora_ver36", "lora_ver37")
     rows = read(args.panel/"meta.json")
     tok = Tokenizer.from_file(str(args.tokenizer/"tokenizer.json"))
     template = SandboxedEnvironment().from_string(read(args.tokenizer/"tokenizer_config.json")["chat_template"])
