@@ -159,7 +159,9 @@ def names(obs):
     if obs["task"] == "B" and (obs.get("bearing") or "A4" in obs["choices"]):
         return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
-        return dict(mapping, A1="lifetime" if obs["signal"] == "init" else "carry",
+        extra = ({"A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
+                 else {"A9": "local", "A10": "balance", "A11": "pace"})
+        return dict(mapping, **extra, A1="lifetime" if obs["signal"] == "init" else "carry",
                     A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
     if obs.get("clock") and obs["task"] == "C":
@@ -237,6 +239,17 @@ def transfer_messages(obs):
     methods = {named[k]: v for k, v in obs["choices"].items()}
     if obs.get("clock") and obs["task"] == "C":
         body = dict(task="C", signal=obs["signal"], choices=list(methods))
+        if obs.get("control"):
+            # All features refer to the current parent or completed attempts.
+            body.update(obs["control"])
+            if obs.get("failed"):
+                body["retry"] = [named.get(k, k) for k in obs["failed"]]
+                if "rejected_delta" in obs:
+                    body["fresh_history_pct"] = obs["rejected_delta"]
+                if "reject" in obs:
+                    body["reject"] = obs["reject"]
+            body["reply"] = "只输出一个候选英文名"
+            return [dict(role="user", content=dump(body))]
         if obs["signal"] != "hold":
             body["state"] = obs["fleet"]
             if obs["signal"] == "update" and len(obs["fleet"]) >= 12:

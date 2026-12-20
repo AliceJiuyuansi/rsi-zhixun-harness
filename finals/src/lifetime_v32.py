@@ -215,8 +215,15 @@ def audit(h, train):
     import innovation_v33
     reference = cold(h, p)
     actual = innovation_v33.cold(h, p, reference)
+    pair, names = [32, 33], ["lifetime", "innovation"]
+    if "engine" in h:
+        import engine_v34
+        reference = actual
+        actual = engine_v34.cold(h, p, reference)
+        # Both readings condition on the same family affinity projection.
+        pair, names = [33, 34], ["innovation_on_current_projection", h["spec"]["engine"]]
     change = actual-reference
-    return dict(pair=[32, 33], action=["lifetime", "innovation"], n=len(y),
+    return dict(pair=pair, action=names, n=len(y),
                 active=int(np.sum(abs(change) > 1.e-7)),
                 mean_change=float(change.mean()),
                 bias=[float(np.mean(z-y)) for z in (reference, actual)],

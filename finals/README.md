@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver33](records/lora_ver33.md)。只改 C，增加无新增标签时的压比与动态响应估计。逐条预测与候选验收采用相同的数值路径。继续使用[上一版的 LoRA](records/lv32-abc-frontier-r16-e5-s3030.md)。见[回放与复现](training/README.md#lora_ver33)。
+当前发布 [lora_ver34](records/lora_ver34.md)。C 重构冷启动和短时更新，新[共享 LoRA](records/lv34-abc-scale-r32-e1-s3496.md) 在同父候选监督下学习选择配置。A、B 保持上一版的工业模型。见[复现步骤](training/trio_v34.md)。
 
 ## 现场赛目录速查
 
@@ -80,6 +80,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver34` | C 设备匹配、三种时序估计、临时读数与实际父模型复核，共享 LoRA 重新训练 |
 | `lora_ver33` | C 跨传感器冷启动与逐条验收校正，沿用 ver32 选择器 |
 | `lora_ver32` | C 条件寿命、临时动态延续、末端校准与学生模型，B 等值加速，重新训练 LoRA |
 | `lora_ver31` | B 联合估计寿命下降速度和频谱相似度，逐批验收，重新训练选择器 |
@@ -145,7 +146,10 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver33
+python finals/package.py lora_ver34
+python finals/test_v34.py
+python finals/test_engine_v34.py
+python finals/test_renew_v34.py
 python finals/test_v33.py
 python finals/test_v32.py
 python finals/test_distill_v32.py

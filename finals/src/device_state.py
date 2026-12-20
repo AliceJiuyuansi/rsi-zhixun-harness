@@ -17,15 +17,22 @@ import health_v29
 import response_v30
 import lifetime_v32 as life
 import innovation_v33 as innovation
+import engine_v34
+import renew_v34
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
 INITIAL["A1"] = dict(INITIAL["A6"], lifetime=True)
 UPDATE = dict(UPDATE, A1=dict(method="joint", carry=True))
+COLD = {"A1": INITIAL["A1"], **{key: dict(INITIAL["A1"], engine=name)
+                                    for key, name in (("A9", "health"), ("A10", "curve"), ("A11", "robust"))}}
+ADAPT = {**UPDATE, **renew_v34.SPECS}
 WIDTH = 17
 
 
 def projection_width(head):
+    if "engine" in head:
+        return WIDTH+1+engine_v34.WIDTH
     if "innovation" in head:
         return WIDTH+1
     return WIDTH if "sysid" in head else 14 if "health" in head else 11
@@ -36,7 +43,7 @@ def fit(parent, train, spec):
         raise ValueError("verified training split required")
     x, y = train["x"], train["y"]
     if not train.get("projected"):
-        if spec not in INITIAL.values():
+        if spec not in INITIAL.values() and spec not in COLD.values():
             raise ValueError("unknown fleet policy")
         child = core.fit(parent, train, core.INITIAL["A7"])
         h = child.meta["signal_v5"]
@@ -69,6 +76,12 @@ def fit(parent, train, spec):
             h["life"] = life.fit(h, train, groups)
             if spec.get("lifetime") and x.shape[1] == 257:
                 h["innovation"] = innovation.fit(h, train, groups)
+        if spec.get("engine"):
+            if "innovation" not in h:
+                raise ValueError("complete flight matrix required")
+            import affinity_v34
+            h["affinity"] = affinity_v34.fit(h, train, groups)
+            h["engine"] = engine_v34.fit(h, train, groups)
         if "sysid" in h:
             import distill_v32
             h["student"] = distill_v32.fit(child, train, groups)
@@ -76,13 +89,15 @@ def fit(parent, train, spec):
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
         return child
-    if spec not in UPDATE.values() or parent.meta["signal_v5"]["train"] == train["sha256"]:
+    if spec not in ADAPT.values() or parent.meta["signal_v5"]["train"] == train["sha256"]:
         raise ValueError("unknown policy or duplicate release")
     m = train["new"] & (x[:, 6] > 0.)
     if not m.any():
         raise ValueError("no new gas observations")
     child = deepcopy(parent)
     h = child.meta["signal_v5"]
+    h.pop("renewal", None)
+    h.pop("renew_method", None)
     h.pop("bridge", None)
     h.pop("frontier", None)
     h.pop("carry", None)
@@ -98,6 +113,8 @@ def fit(parent, train, spec):
     h["limit_only"] = False
     h["consumed"].extend(k.hex() for k, used in zip(train.get("keys", ()), m) if used)
     h["train"] = train["sha256"]
+    if spec.get("renew"):
+        renew_v34.prepare(parent, child, train, spec)
     return child
 
 
@@ -129,6 +146,11 @@ def _profile(h, x, p, z, cold, novelty, vote):
         profile = response_v30.extend(h, profile, x)
         if "innovation" in h:
             profile = np.column_stack((profile, innovation.correction(h, profile, x)))
+        if "engine" in h:
+            extra = engine_v34.project(h, x, profile)
+            if extra.shape != (len(x), engine_v34.WIDTH) or not np.isfinite(extra).all():
+                raise ValueError("nonfinite equipment evidence")
+            profile = np.column_stack((profile, extra))
     return profile
 
 
@@ -138,12 +160,14 @@ def predict(h, p):
     # Never feed the transient correction into the limit fit or long clock.
     if "posterior" not in h:
         if "health" in h:
-            return innovation.cold(h, p, life.cold(h, p))
+            base = innovation.cold(h, p, life.cold(h, p))
+            return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
         base = health_v29.bridge(h, p, base)
-    return life.constrain(h.get("frontier"), p, life.read(h, p, base))
+    base = life.constrain(h.get("frontier"), p, life.read(h, p, base))
+    return renew_v34.predict(h, p, base) if h.get("renewal") else base
 
 
 def transfer(h, x, y, method):
@@ -245,6 +269,12 @@ def _limit_safe(before, alt):
 
 
 def review(parent, child, train, before, val):
+    if child.meta["signal_v5"].get("renew_method"):
+        return renew_v34.review(parent, child, train, before, val, _legacy_review)
+    return _legacy_review(parent, child, train, before, val)
+
+
+def _legacy_review(parent, child, train, before, val):
     import drift
     # Decide on the permanent state first. Do not let a temporary readout
     # push a weak rate estimate past the transfer gate (or suppress a good one).

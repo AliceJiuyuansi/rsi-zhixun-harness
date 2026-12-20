@@ -488,13 +488,19 @@ def accept(task, parent, child):
             and child["worst_loss"] <= 1.10*parent["worst_loss"])
 
 
-def menu(meta, train_hash, metrics, history, number, fresh_n):
+def menu(meta, train_hash, metrics, history, number, fresh_n, *, control=False):
     task = meta["profile"]
     head = meta.get("signal_v5", {})
     cold = not head
     plans = PLANS[task] if cold else updates(task, head, fresh_n)
     if cold and task == "C":
         from device_state import INITIAL as plans
+    if control and task == "C":
+        from device_state import COLD, ADAPT
+        if cold:
+            plans = COLD
+        elif "life" in head:
+            plans = ADAPT
     tried = {r["choice"] for r in history if r["train"] == train_hash
              and r.get("steps") and not r["accepted"]}
     if cold or (head["train"] != train_hash and fresh_n):

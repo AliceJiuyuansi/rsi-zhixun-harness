@@ -64,7 +64,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     for key in ["data", "output", "weights", "tokenizer", "python"]:
         cli.add_argument(key, type=Path)
-    cli.add_argument("version", choices=["v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33"])
+    cli.add_argument("version", choices=["v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34"])
     context = cli.add_mutually_exclusive_group()
     context.add_argument("--native", action="store_true", help="use unmodified ZIP messages")
     context.add_argument("--neutral", action="store_true")

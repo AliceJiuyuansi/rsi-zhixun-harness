@@ -145,6 +145,12 @@ def predict(model, inputs, *, exact=False, audit=None):
     if not deferred:
         return float(model.predict(x)[0])
     p, z, risk, used = _state(model, h, x, exact)
+    if "engine" in h and "posterior" not in h:
+        # All channel responses are available to the selected cold estimator.
+        x[0, 219:255] = sysid.observe(signal, count, **deferred)
+        if audit is not None:
+            audit.update(student=used, curves=3)
+        return float(fleet.predict(h, fleet._profile(h, x, p, z, *risk))[0])
     # Defer the three expensive dynamic columns until their gains are known.
     prior = h.copy()
     prior.pop("sysid")

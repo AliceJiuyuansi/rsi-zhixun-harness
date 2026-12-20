@@ -132,22 +132,20 @@ class Session:
             added = cached.get("new_train", 0) if cached else int(train["new"].sum())
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
-                                   self.recent, self.rnd.round_index, added)
+                                   self.recent, self.rnd.round_index, added, control=True)
             if self.meta["profile"] == "C" and any(opts.values()):
                 import device_state as fleet
                 if train is not None:
+                    import control_v34
                     obs["fleet"] = fleet.evidence(self.parent, train)
-                    if train.get("projected"):
-                        check = fleet.response_v30.audit(self.meta["signal_v5"], train)
-                        if check is not None:
-                            head = self.meta["signal_v5"]
-                            if head["spec"].get("lifetime"):
-                                check = fleet.life.audit(head, train)
-                            self.report["cold_audit"] = check
+                    check = control_v34.audit(self.parent, train)
+                    if check is not None:
+                        self.report["cold_audit"] = check
+                    obs["control"] = control_v34.state(self.parent, train, parent_score, obs["fleet"], check)
                 elif "fleet" in cached.get("evidence", {}):
-                    obs["fleet"] = cached["evidence"]["fleet"]
+                    obs.update(cached["evidence"])
                 if "fleet" in obs:
-                    self.evidence = {"fleet": obs["fleet"]}
+                    self.evidence = {k: sel.small(obs[k]) for k in ("fleet", "control") if k in obs}
             if obs.get("failed"):
                 for prior in reversed(self.history):
                     config = prior.get("configuration") or {}
@@ -155,6 +153,10 @@ class Session:
                             and config.get("train_sha256") == self.report["train_sha256"]
                             and config.get("validation_sha256") == self.report["validation_sha256"]):
                         trial = config.get("results", {}).get(config["choice"], {}).get("val", {})
+                        if self.meta["profile"] == "C":
+                            import control_v34
+                            prior_result = config.get("results", {}).get(config["choice"], {})
+                            obs["reject"] = control_v34.rejection(prior_result, config.get("outcome"))
                         delta = drift.retry_delta(parent_score, trial)
                         if delta is not None:
                             obs["rejected_delta"] = delta
@@ -165,7 +167,7 @@ class Session:
                 from bearing_v31 import evidence
                 obs.update(evidence(self.parent, train))
             if added and any(opts.values()):
-                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "bearing", "cohort", "parent_error", "outlook", "reversal", "fleet") if k in obs}
+                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "bearing", "cohort", "parent_error", "outlook", "reversal", "fleet", "control") if k in obs}
         # A deliberate no-op applies only to this exact parent and these two files.
         retained = bool(cached and cached.get("voluntary_hold"))
         if retained:
@@ -269,6 +271,7 @@ class Session:
                                   profiles=len(h["profiles"]), split_types=bool(h.get("types")),
                                   lifetime=bool(h["spec"].get("lifetime")),
                                   transient=h.get("carry"), student=bool(h.get("student")),
+                                  engine=h["spec"].get("engine"), renewal=h.get("renew_method"),
                                   steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
             self.results[key] = result

@@ -21,9 +21,9 @@ def service(args):
     command = [args.python, "-Bu", str(ROOT/"training/evaluate_v14.py"), str(args.data),
                "-", args.tokenizer, args.python, "-", "--execute", "--serve"]
     version = str(getattr(args, "version", "")).lstrip("v")
-    if version in ("22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32"):
+    if version in ("22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "34"):
         command.append("--short-retry")
-    if version in ("21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32"):
+    if version in ("21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "34"):
         command.append("--short-c")
     if args.weights:
         command.extend(["--weights", args.weights])
@@ -100,7 +100,7 @@ def run(args):
 if __name__ == "__main__":
     os.umask(0o077)
     cli = argparse.ArgumentParser()
-    cli.add_argument("--version", choices=["v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"], default="v15")
+    cli.add_argument("--version", choices=["v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v34"], default="v15")
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--sparse", action="store_true")

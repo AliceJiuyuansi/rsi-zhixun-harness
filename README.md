@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver33**。C 使用单次飞行的工况校正压比和动态响应改善陌生设备的首次寿命估计。候选验收与部署使用同一套蒸馏和回退逻辑。A、B 和选择器沿用上一版。见[实验报告](finals/records/lora_ver33.md)与[训练记录](finals/records/lv32-abc-frontier-r16-e5-s3030.md)。
+当前版本为 **lora_ver34**。C 结合气路健康状态和时序响应估计陌生设备寿命。新 LoRA 在更新前读取预测分歧、偏差方向和上一次验收反馈，选择一次训练配置或主动保留父件。见[版本报告](finals/records/lora_ver34.md)、[所选训练记录](finals/records/lv34-abc-scale-r32-e1-s3496.md)与[复现步骤](finals/training/trio_v34.md)。
 
 ## 前期比赛记录
 

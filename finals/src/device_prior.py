@@ -25,6 +25,9 @@ def infer(h, modes, forecasts, phase, cold):
     spread = max(h["scatter"], 1.)
     skew = (forecasts.mean(1)-np.median(forecasts, axis=1))/spread
     vote = np.tanh(8.*skew)
+    if "affinity" in h:
+        import affinity_v34
+        vote = affinity_v34.adjust(h["affinity"], modes, vote, phase)
     healthy = np.clip((phase-.70)/.25, 0., 1.)
     # Limit positive extrapolation even if the fleet contains a very long outlier.
     slow = np.minimum(1.+1.5*healthy**2, .20*h["typical"]/spread)
