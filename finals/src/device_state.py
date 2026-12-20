@@ -15,9 +15,12 @@ import cold_v27
 import cold_v28
 import health_v29
 import response_v30
+import lifetime_v32 as life
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
+INITIAL["A1"] = dict(INITIAL["A6"], lifetime=True)
+UPDATE = dict(UPDATE, A1=dict(method="joint", carry=True))
 WIDTH = 17
 
 
@@ -59,6 +62,11 @@ def fit(parent, train, spec):
             # Pin the feature layout of the released directional estimator.
             prior = TrainingSplit(train, x=np.column_stack((x[:, :219], x[:, -1])))
             h["health"] = health_v29.fit(h, prior, groups)
+        if spec.get("dynamic"):
+            h["life"] = life.fit(h, train, groups)
+        if "sysid" in h:
+            import distill_v32
+            h["student"] = distill_v32.fit(child, train, groups)
         h.pop("anchor")
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
@@ -71,6 +79,12 @@ def fit(parent, train, spec):
     child = deepcopy(parent)
     h = child.meta["signal_v5"]
     h.pop("bridge", None)
+    h.pop("frontier", None)
+    h.pop("carry", None)
+    if spec.get("carry"):
+        if "life" not in h:
+            raise ValueError("lifetime source required")
+        h["carry"] = life.update(h, x[m], y[m])
     if "health" in h:
         extent = np.r_[y[m], h.get("observed_range", [])]
         h["observed_range"] = [float(extent.min()), float(extent.max())]
@@ -88,6 +102,11 @@ def project(model, x):
     z = core._flight(h, x)-h["mean"]
     q = p[:, 1]
     cold, novelty, vote = device_prior.predict(h, q, z @ h["auxiliary"], p[:, 0], p[:, 4])
+    return _profile(h, x, p, z, cold, novelty, vote)
+
+
+def _profile(h, x, p, z, cold, novelty, vote):
+    q = p[:, 1]
     heat = thermal.score(h, z, q)
     starter = guard.cold(h, p, novelty, vote, heat, cold.copy())
     launch = np.where(p[:, 6], starter, p[:, 5])
@@ -112,12 +131,12 @@ def predict(h, p):
     # Never feed the transient correction into the limit fit or long clock.
     if "posterior" not in h:
         if "health" in h:
-            return response_v30.cold(h, p)
+            return life.cold(h, p)
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
-        return health_v29.bridge(h, p, base)
-    return base
+        base = health_v29.bridge(h, p, base)
+    return life.constrain(h.get("frontier"), p, life.read(h, p, base))
 
 
 def transfer(h, x, y, method):
@@ -207,6 +226,9 @@ def evidence(parent, train):
         spread = float(age @ age)
         slope = float(age @ (x[:, 1]-x[:, 1].mean()))/spread if spread else 0.
         info.extend([float(np.mean(e > 0.)), -slope*float(np.ptp(y))/max(h["noise"], .001)])
+    if "life" in h:
+        info.extend(life.evidence(h, x, y))
+        info.append(int(bool(h["spec"].get("lifetime"))))
     return info
 
 
@@ -216,6 +238,45 @@ def _limit_safe(before, alt):
 
 
 def review(parent, child, train, before, val):
+    import drift
+    # Decide on the permanent state first. Do not let a temporary readout
+    # push a weak rate estimate past the transfer gate (or suppress a good one).
+    carry = child.meta["signal_v5"].pop("carry", None)
+    if any(parent.meta["signal_v5"].get(k) for k in ("carry", "frontier")):
+        parent = deepcopy(parent)
+        parent.meta["signal_v5"].pop("frontier", None)
+        parent.meta["signal_v5"].pop("carry", None)
+        before = drift.measure(parent, val)
+    after, verdict = _durable(parent, child, train, before, val)
+    if carry is None or not verdict["passed"] or not verdict["validation"]:
+        return after, verdict
+    h = child.meta["signal_v5"]
+    h["carry"] = carry
+    trial = drift.measure(child, val)
+    good = (trial["rmse"] <= 1.04*after["rmse"] and trial["worst_loss"] <= 1.08*after["worst_loss"]
+            and trial.get("fresh_rmse", 0.) <= after.get("fresh_rmse", 0.)+.5
+            and trial.get("historic_rmse", 0.) <= 1.04*after.get("historic_rmse", 0.))
+    verdict.update(carry=bool(good), durable_rmse=after["rmse"], transient_rmse=trial["rmse"])
+    if good:
+        after = trial
+    else:
+        h.pop("carry")
+    # The recent interval may be useful even when the individual dynamic
+    # curve is too noisy. Never override a rejected permanent update.
+    bound = life.frontier(h, train)
+    if bound:
+        h["frontier"] = bound
+        trial = drift.measure(child, val)
+        safe = (_limit_safe(after, trial)
+                and trial.get("historic_rmse", 0.) <= 1.04*after.get("historic_rmse", 0.))
+        verdict.update(frontier=bool(safe), frontier_rmse=trial["rmse"])
+        if safe:
+            return trial, verdict
+        h.pop("frontier")
+    return after, verdict
+
+
+def _durable(parent, child, train, before, val):
     h = parent.meta["signal_v5"]
     if "health" not in h:
         return _clock_review(parent, child, train, before, val)

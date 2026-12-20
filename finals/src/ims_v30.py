@@ -11,22 +11,27 @@ _TILE = 8
 _PAYLOAD = b'"inputs":{"ims_i16le_planes":"'
 
 
-def features(x, out):
-    """Consume a private contiguous tile of waveforms. Match flatten's scalar reductions."""
-    x -= x.mean(axis=1, keepdims=True)
-    power = np.square(np.abs(np.fft.rfft(x, axis=1)[:, 1:]))
+def features(x, out, work):
+    """Consume a private float64 tile and reuse one scratch tile across reductions."""
+    n = x.shape[1]
+    x -= x.sum(1, keepdims=True)/n
+    # Discard DC only. Keep magnitude then square: summing real and imaginary
+    # powers separately would change the low bits of the log-band features.
+    power = work[:, :n//2]
+    np.abs(np.fft.rfft(x, axis=1)[:, 1:], out=power)
+    np.square(power, out=power)
     out[:, 8:] = np.log(power.reshape(len(x), 128, -1).sum(2) + 1e-12)
-    rms = np.sqrt(np.square(x).mean(1))
+    rms = np.sqrt(np.square(x, out=work).sum(1)/n)
     if not rms.all():
         raise ValueError("constant vibration signal")
-    diff = x[:, 1:] - x[:, :-1]
-    delta = np.sqrt(np.square(diff, out=diff).mean(1))
+    diff = np.subtract(x[:, 1:], x[:, :-1], out=work[:, :-1])
+    delta = np.sqrt(np.square(diff, out=diff).sum(1)/(n-1))
     low, high = x.min(1), x.max(1)
     crest = np.maximum(high, -low)/rms
-    avg = np.abs(x).mean(1)
+    avg = np.abs(x, out=work).sum(1)/n
     x /= rms[:, None]
     np.square(x, out=x)
-    kurt = np.square(x, out=x).mean(1)
+    kurt = np.square(x, out=x).sum(1)/n
     # np.round can differ by one ulp at decimal ties. Keep the original Python rounding.
     for i, row in enumerate(zip(crest, delta, kurt, avg, high-low, rms)):
         out[i, :6] = [round(float(v), 9) for v in row]
@@ -113,6 +118,7 @@ def read(raw, projection):
         raise ValueError("dataset is empty")
     matrix = np.empty((len(rows), 136))
     wave = np.empty((min(_TILE, len(rows)), 20480))
+    work = np.empty_like(wave)
     for i in range(0, len(rows), _TILE):
         tile = rows[i:i+_TILE]
         for j, inputs in enumerate(tile):
@@ -124,7 +130,7 @@ def read(raw, projection):
                 if type(value) not in (int, float) or not math.isfinite(value):
                     raise ValueError("invalid RMS summary")
                 matrix[i+j, k] = value
-        features(wave[:len(tile)], matrix[i:i+len(tile)])
+        features(wave[:len(tile)], matrix[i:i+len(tile)], work[:len(tile)])
     if model is not None:
         import drift
         result = np.empty((len(ids), projection.get("width", 2)))

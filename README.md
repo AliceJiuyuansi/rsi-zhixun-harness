@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver31**。B 用已释放的训练批次估计退化速度，在每一批留验数据上单独检查历史误差。A、C 工业算法沿用 ver30，三任务共享重新训练的 LoRA。见[同父模型对照与真实回放](finals/records/lora_ver31.md)和[微调记录](finals/records/lv31-abc-review-r16-e5-s3030.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver32**。C 估计剩余寿命比例和不确定性，在首次更新后独立审核动态预测。轻量学生根据置信度回退到完整计算。B 复用频谱计算缓冲区，A 工业模型保持原有逻辑。见[实验报告](finals/records/lora_ver32.md)与[共享选择器训练](finals/training/trio_v32.md)。
 
 ## 前期比赛记录
 

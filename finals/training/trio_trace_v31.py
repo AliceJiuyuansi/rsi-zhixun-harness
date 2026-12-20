@@ -101,7 +101,7 @@ if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
     cli.add_argument("ab", type=Path, help="private output from live_ab_v25.py")
-    cli.add_argument("--version", type=int, choices=(30, 31), default=31)
+    cli.add_argument("--version", type=int, choices=(30, 31, 32), default=31)
     args = cli.parse_args()
     with TemporaryDirectory() as folder:
         print(json.dumps(run(args, Path(folder)), indent=2, allow_nan=False))

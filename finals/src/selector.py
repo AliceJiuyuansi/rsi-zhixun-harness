@@ -159,7 +159,8 @@ def names(obs):
     if obs["task"] == "B" and (obs.get("bearing") or "A4" in obs["choices"]):
         return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
-        return dict(mapping, A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
+        return dict(mapping, A1="lifetime" if obs["signal"] == "init" else "carry",
+                    A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
     if obs.get("clock") and obs["task"] == "C":
         return dict(mapping, A5="guarded", A7="population" if obs["signal"] == "init" else "joint",

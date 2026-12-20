@@ -140,6 +140,9 @@ class Session:
                     if train.get("projected"):
                         check = fleet.response_v30.audit(self.meta["signal_v5"], train)
                         if check is not None:
+                            head = self.meta["signal_v5"]
+                            if head["spec"].get("lifetime"):
+                                check = fleet.life.audit(head, train)
                             self.report["cold_audit"] = check
                 elif "fleet" in cached.get("evidence", {}):
                     obs["fleet"] = cached["evidence"]["fleet"]
@@ -264,6 +267,8 @@ class Session:
                                   regional_gain=h.get("regional_gain"),
                                   clock=h.get("clock", h["typical"]), observations=h.get("seen", 0),
                                   profiles=len(h["profiles"]), split_types=bool(h.get("types")),
+                                  lifetime=bool(h["spec"].get("lifetime")),
+                                  transient=h.get("carry"), student=bool(h.get("student")),
                                   steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
             self.results[key] = result

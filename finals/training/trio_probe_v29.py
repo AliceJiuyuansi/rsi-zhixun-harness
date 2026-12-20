@@ -16,7 +16,7 @@ from replay_transfer import ROOT, append
 def run(args, tmp):
     audit = json.loads((args.panel/"audit.json").read_bytes())
     policy = audit["policy"]
-    if policy not in ("lora_ver29", "lora_ver30", "lora_ver31"):
+    if policy not in ("lora_ver29", "lora_ver30", "lora_ver31", "lora_ver32"):
         raise ValueError("unexpected release")
     archive = ROOT/"dist"/(policy+".zip")
     digest = sha256(archive.read_bytes()).hexdigest()

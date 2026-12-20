@@ -142,6 +142,25 @@ def flatten(inputs, *, extend=False, stats=None):
     return paths, values
 
 
+def _flight_history(raw, prior):
+    """Read every ID and target. Elide only previously validated flight payloads."""
+    start = 0
+    marker = b'"flight_f64le":"'
+    for _ in prior:
+        end = raw.index(b"\n", start)
+        offset = raw.find(marker, start, min(start+512, end))
+        if offset >= 0:
+            pos = offset + len(marker)
+            close = raw.find(b'"', pos, end)
+            if close > pos and raw.find(b"\\", pos, close) < 0:
+                yield raw[start:pos] + raw[close:end]
+                start = end+1
+                continue
+        yield raw[start:end]
+        start = end+1
+    yield from raw[start:].split(b"\n")
+
+
 def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False, stats=None, cache=None, projection=None):
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
@@ -180,11 +199,19 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
     hits = 0
     # Hash exact bytes before decoding. For an unchanged cached row, parse
     # only the metadata around the large, already validated waveform.
-    lines = raw.split(b"\n")
+    prior, file_hash = (), None
+    if (projected and old and extend and task == "regression" and paths is not None
+            and len(paths) == 18 and projection.get("digest")):
+        # Only an exact whole-prefix match can reuse ordered projection keys.
+        from ims_v30 import _prefix
+        prior, file_hash = _prefix(raw, old, projection["digest"])
+    lines = _flight_history(raw, prior) if prior else raw.split(b"\n")
     for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        if projected or cache is not None:
+        if number <= len(prior):
+            keys.append(prior[number-1])
+        elif projected or cache is not None:
             line = line.rstrip(b"\r")
             digest = hashlib.sha256(line)
             keys.append(digest.digest()[:16] if projected else digest.hexdigest())
@@ -245,4 +272,4 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         np.savez(cache, hashes=np.array(keys, dtype="S64"), x=matrix)
     return {"ids": ids, "x": matrix, "cache_hits": hits,
             "y": np.asarray(targets, dtype=np.int64 if task == "classification" else np.float64),
-            "paths": paths, "sha256": sha256(raw)}
+            "paths": paths, "sha256": file_hash or sha256(raw)}

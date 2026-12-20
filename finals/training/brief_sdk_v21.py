@@ -36,7 +36,7 @@ def run(args):
             append(args.output/"calls.jsonl", reply)
             return reply["raw"]
         replay(args.data, args.version, args.output/"sdk", Path(t), 390, decide, sparse=True,
-               held_device=args.device)
+               held_device=args.device, schedule=getattr(args, "schedule", "sparse"))
 
     def read(path):
         return [json.loads(line) for line in (args.output/path).read_text().splitlines()]
@@ -64,10 +64,11 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     for key in ["data", "output", "weights", "tokenizer", "python"]:
         cli.add_argument(key, type=Path)
-    cli.add_argument("version", choices=["v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31"])
+    cli.add_argument("version", choices=["v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"])
     context = cli.add_mutually_exclusive_group()
     context.add_argument("--native", action="store_true", help="use unmodified ZIP messages")
     context.add_argument("--neutral", action="store_true")
     cli.add_argument("--execute", action="store_true", required=True, help="10 paid sampler calls")
+    cli.add_argument("--schedule", choices=("sparse", "early", "middle", "late"), default="sparse")
     cli.add_argument("--device", type=int, choices=range(4), help="hold out this complete training device")
     run(cli.parse_args())

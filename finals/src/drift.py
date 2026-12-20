@@ -22,7 +22,7 @@ def updates(task, head, count):
         return UPDATE
     if task == "C" and head.get("transfer") in (29, 30):
         from device_state import UPDATE
-        return UPDATE
+        return UPDATE if "life" in head else {k: v for k, v in UPDATE.items() if k != "A1"}
     if task == "C" and head.get("transfer") == 24:
         from life_state import UPDATE
         return UPDATE

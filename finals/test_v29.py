@@ -49,9 +49,9 @@ class DynamicReadout(TestCase):
         opts, obs = drift.menu(self.start.meta, "flight", dict(rmse=2.), [], 1, 0)
         self.assertEqual(set(opts), {*state.INITIAL, "A8"})
         names = selector.names(dict(obs, typed=True))
-        self.assertEqual({names[i] for i in opts}, {"typed", "pooled", "pulse", "range", "dynamic", "hold"})
+        self.assertEqual({names[i] for i in opts}, {"typed", "pooled", "pulse", "range", "dynamic", "lifetime", "hold"})
         for key, spec in state.INITIAL.items():
-            if key == "A6":
+            if key in ("A6", "A1"):
                 with self.assertRaises(ValueError):
                     state.fit(self.start, self.train, spec)
                 continue
@@ -77,7 +77,7 @@ class DynamicReadout(TestCase):
                                    state.cold_v28.components(pooled.meta["signal_v5"], u)[0])
         changed = deepcopy(self.batch)
         changed["x"][:, 13] += 1000.
-        for spec in state.UPDATE.values():
+        for spec in drift.updates("C", self.h, 4).values():
             a, b = [state.fit(self.cold, tr, spec) for tr in (changed, self.batch)]
             self.assertEqual(a.meta, b.meta)
 
@@ -101,7 +101,7 @@ class DynamicReadout(TestCase):
     def test_dynamic_columns_do_not_change_clock(self):
         old = deepcopy(self.batch)
         self.batch["x"][:, 11:] += 1000.
-        for spec in state.UPDATE.values():
+        for spec in drift.updates("C", self.h, 4).values():
             a, b = [state.fit(self.cold, tr, spec) for tr in (old, self.batch)]
             self.assertEqual(a.meta, b.meta)
             h = a.meta["signal_v5"]

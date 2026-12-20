@@ -15,14 +15,14 @@ import numpy as np
 
 from replay_transfer import replay
 
-COLD = {"A5": "pooled", "A7": "typed", "A3": "pulse", "A4": "range", "A6": "dynamic"}
+COLD = {"A1": "lifetime", "A5": "pooled", "A7": "typed", "A3": "pulse", "A4": "range", "A6": "dynamic"}
 
 
 def choose(frame, action=None):
     menu = json.loads(frame["messages"][-1]["content"])["choices"]
     if action is not None:
         cold = COLD[action]
-        return next(k for k in (cold, "joint", "hold") if k in menu)
+        return next(k for k in (cold, "carry" if action == "A1" else "joint", "hold") if k in menu)
     return next(k for k in ("typed", "pooled", "population", "guarded", "joint", "offset", "cautious", "envelope", "shift", "hold") if k in menu)
 
 
@@ -54,7 +54,7 @@ def run(args):
             if action:
                 assert rounds[0]["choice"] == action
                 for r in rounds:
-                    expected = action if r["signal"] == "init" else "A7"
+                    expected = action if r["signal"] == "init" else ("A1" if action == "A1" else "A7")
                     assert r["choice"] == (expected if expected in r["allowed"] else "A8")
                 last.append(read(folder, "last")[0]["rmse"])
             pair = (read(folder, "fold"), rounds[0]["parent_sha256"],
@@ -66,7 +66,7 @@ def run(args):
         results[version] = dict(per_device=errors, stages=np.sqrt((e**2).mean(0)).tolist(),
                                 pooled=float(np.sqrt((e**2).mean())), worst=float(e.max()))
         if action:
-            results[version].update(action=action, update="A7", final_per_device=last,
+            results[version].update(action=action, update="A1" if action == "A1" else "A7", final_per_device=last,
                                     final=float(np.sqrt(np.mean(np.square(last)))))
     (args.output/"paired.json").write_text(json.dumps(results, allow_nan=False, indent=2)+"\n")
 
@@ -77,7 +77,7 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("schedule", choices=("sparse", "early", "middle", "late"))
-    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30"), default=("v22", "v23"))
+    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"), default=("v22", "v23"))
     fixed = cli.add_mutually_exclusive_group()
     fixed.add_argument("--action", choices=COLD, help="One fixed cold choice for all releases, then joint.")
     fixed.add_argument("--actions", choices=COLD, nargs="+",
@@ -90,10 +90,12 @@ if __name__ == "__main__":
     args.actions = args.actions or [args.action]*len(versions)
     if len(set(versions)) != len(versions):
         cli.error("duplicate version")
-    if any(a == "A6" and v != "v30" for v, a in zip(versions, args.actions)):
+    if any(a == "A1" and v != "v32" for v, a in zip(versions, args.actions)):
+        cli.error("lifetime requires v32")
+    if any(a == "A6" and v not in ("v30", "v31", "v32") for v, a in zip(versions, args.actions)):
         cli.error("dynamic requires v30")
-    if any(a in ("A3", "A4") and v not in ("v29", "v30") for v, a in zip(versions, args.actions)):
+    if any(a in ("A3", "A4") and v not in ("v29", "v30", "v31", "v32") for v, a in zip(versions, args.actions)):
         cli.error("pulse and range require v29 or newer")
-    if any(args.actions) and not set(versions) <= {"v25", "v26", "v27", "v28", "v29", "v30"}:
+    if any(args.actions) and not set(versions) <= {"v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"}:
         cli.error("--action requires --versions v25 or later")
     run(args)

@@ -17,6 +17,9 @@ def predict(model, inputs):
     if model.meta.get("profile") == "B" and head.get("transfer") == 9 and "anchor" in head:
         from ims import predict as bearing
         return {"outputs": {"value": bearing(model, inputs)}}
+    if model.meta.get("profile") == "C" and "student" in head:
+        from distill_v32 import predict as engine
+        return {"outputs": {"value": engine(model, inputs)}}
     paths, values = flatten(inputs, extend="signal_v5" in model.meta)
     if paths != model.meta["paths"]:
         raise ValueError("prediction feature schema differs from checkpoint")

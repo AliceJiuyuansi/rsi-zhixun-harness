@@ -27,12 +27,13 @@ def _terms(s):
     return np.column_stack(terms), gas
 
 
-def observe(s, counts=None, design=None, response=None):
+def observe(s, counts=None, design=None, response=None, *, active=(True, True, True)):
     """Return three sets of 12 estimated equilibrium gas responses.
 
     Calculate the change per 20 original samples using the distance between
     adjacent bin centers. This does not assume a fixed physical sample rate.
     Lagged inputs are zero at the left boundary, without end-to-start wrap.
+    Prediction may omit a curve only after determining its exact zero gain.
     """
     if design is None or response is None:
         design, response = _terms(np.asarray(s, dtype=float))
@@ -41,6 +42,9 @@ def observe(s, counts=None, design=None, response=None):
         counts = 20*n
     if type(counts) is not int or counts < n:
         raise ValueError("invalid sample_count")
+    weak, long, hot = active
+    if not (weak or long or hot):
+        return np.zeros(WIDTH)
     width, extra = divmod(counts, n)
     sizes = width + (np.arange(n) < extra)
     step = (sizes[:-1]+sizes[1:])/40.
@@ -51,7 +55,11 @@ def observe(s, counts=None, design=None, response=None):
     lag[1:] = rate[:-1]
     # The same centered normal equations serve all three transfer models.
     fir = np.column_stack((rate, lag))
-    phi = np.column_stack((fir, design, np.abs(fir)))
+    degree = 55 if long else 20 if hot else 5
+    blocks = (fir, design[:, :degree])
+    if hot:
+        blocks += (np.abs(fir),)
+    phi = np.column_stack(blocks)
     center = phi.mean(0)
     phi -= center
     gram, rhs = phi.T @ phi, phi.T @ response
@@ -60,14 +68,25 @@ def observe(s, counts=None, design=None, response=None):
     def steady(cols, ridge):
         a = gram[np.ix_(cols, cols)]
         a.flat[::len(cols)+1] += ridge*n
-        beta = np.linalg.solve(a, rhs[cols])
-        return background-center[cols] @ beta
+        # We need only the intercept, not all 12 regression vectors.
+        dual = np.linalg.solve(a.T, center[cols])
+        return background-dual @ rhs[cols]
 
-    # Linear and cubic operating curves with signed rates. Include absolute
-    # rates on the quadratic branch to separate thermal loading and unloading.
-    return np.concatenate((steady(np.arange(17), .005),
-                           steady(np.arange(67), .01),
-                           steady(np.r_[0:32, 67:79], .005)))
+    out = np.zeros(WIDTH)
+    if weak:
+        out[:12] = steady(np.arange(17), .005)
+    if long:
+        out[12:24] = steady(np.arange(67), .01)
+    if hot:
+        out[24:] = steady(np.r_[0:32, (12+degree):(24+degree)], .005)
+    return out
+
+
+def active(h, row):
+    """Matches the supports of the three multipliers in fuse."""
+    q = row[1]/max(.001, h["noise"])
+    resolved = row[4] > .5 and q > 1.
+    return q < 2., resolved and row[9] > 0., resolved and row[9] < 0. and row[7] > 4.
 
 
 def fit(x, y, groups):

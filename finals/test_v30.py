@@ -88,7 +88,8 @@ class SystemIdentification(TestCase):
         with self.assertRaises(ValueError):
             response.audit(self.h, dict(batch))
         e = state.evidence(self.model, batch)
-        self.assertEqual(len(e), 12)
+        self.assertEqual(len(e), 16)
+        self.assertEqual(e[-1], 0)
         obs = dict(task="C", clock=True, typed=True, choices=state.UPDATE, signal="update", fleet=e)
         body = json.loads(selector.transfer_messages(obs)[0]["content"])
         self.assertIn(body["regime"], ("resolved", "limited"))

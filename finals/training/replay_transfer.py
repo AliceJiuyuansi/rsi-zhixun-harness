@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v31": {"B":"A2", "C":"A7"},
+POLICIES = {"v32": {"B":"A2", "C":"A1"},
+            "v31": {"B":"A2", "C":"A7"},
             "v30": {"B":"A2", "C":"A7"},
             "v29": {"B":"A2", "C":"A7"},
             "v28": {"B":"A2", "C":"A7"},
@@ -46,8 +47,37 @@ def append(path, item):
         print(json.dumps(item, allow_nan=False), file=f)
 
 
+def online_c(path, model, checkpoint, output, stage):
+    """Score the v32 SDK entrypoint, including the student and all exact fallbacks."""
+    import io
+    from unittest.mock import patch
+    from baselines.data import read_dataset
+    from contest_harness.predict import serve_predictions
+    from contest_submission import predict
+
+    requests = [json.dumps(dict(task="regression", inputs=json.loads(line)["inputs"]))+"\n"
+                for line in path.read_bytes().splitlines()]
+    out = io.StringIO()
+    with patch("contest_harness.predict.model_dir", return_value=checkpoint.parent):
+        start = time.process_time()
+        serve_predictions(predict, requests, out)
+        seconds = time.process_time()-start
+    result = np.array([json.loads(s)["outputs"]["value"] for s in out.getvalue().splitlines()])
+    data = read_dataset(path, "regression", [], extend="signal_v5" in model.meta)
+    teacher = model.predict(data["x"])
+    if result.shape != teacher.shape or not np.isfinite(result).all():
+        raise ValueError("invalid online C predictions")
+    err = result-data["y"]
+    append(output/"online.jsonl", dict(stage=stage, n=len(err), checkpoint=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+                                        response=hashlib.sha256(out.getvalue().encode()).hexdigest(),
+                                        error=err.tolist(), delta=(result-teacher).tolist()))
+    return dict(rmse=float(np.sqrt(np.mean(err**2))), mae=float(np.mean(abs(err))),
+                bias=float(err.mean()), teacher_rmse=float(np.sqrt(np.mean((teacher-data["y"])**2))),
+                max_abs_delta=float(np.max(abs(teacher-result))), prediction_cpu=seconds)
+
+
 def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, held_device=None,
-           schedule="sparse"):
+           schedule="sparse", online_v31=False):
     archive = "lora_ver5.zip" if policy == "v5" else "lora_ver6.zip"
     if policy.startswith("v7"):
         archive = "lora_ver7.zip"
@@ -55,7 +85,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -126,10 +156,12 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
+            if policy == "v32" and task == "C":
+                return next(k for k in ("lifetime", "dynamic", "typed", "carry", "joint", "offset", "hold") if k in menu)
             if policy in ("v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31") and task == "C":
                 return next(k for k in ("typed", "pooled", "population", "guarded", "joint", "offset", "hold") if k in menu)
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -137,7 +169,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))
@@ -162,7 +194,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                                           "active_hold", "forward_hold", "invalid_hold"}
                 if index and not retry and policy != "v5":
                     expected = len(last)-len(last[::5]) if anchored else 0
-                    if policy in ("v25", "v26", "v27", "v28", "v29", "v30", "v31") and task == "C" and anchored:
+                    if policy in ("v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32") and task == "C" and anchored:
                         # Count all outstanding training releases since adoption.
                         expected = sum(len(g)-len(g[::5]) for g in chunks[last_adopted:index])
                     assert rec["new_train"] == expected
@@ -174,13 +206,19 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
             future = work/"next.jsonl"
             future.write_bytes(b"".join(holdout[i] for i in block))
             selected = Model.load(host.parent)
-            result = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
+            if task == "C" and (policy == "v32" or (online_v31 and policy == "v31")):
+                result = online_c(future, selected, host.parent, output, index+1)
+            else:
+                result = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
             append(output/"scores.jsonl", dict(task=task, stage=index+1, n=len(block), **result))
             print(task, index+1, result)
         if callback is not None:
             future.write_bytes(b"".join(holdout))
             selected = Model.load(host.parent)
-            final = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
+            if task == "C" and (policy == "v32" or (online_v31 and policy == "v31")):
+                final = online_c(future, selected, host.parent, output, "last")
+            else:
+                final = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
             append(output/"last.jsonl", dict(task=task, n=len(holdout), **final))
 
 

@@ -1,5 +1,35 @@
 # 训练和实验记录
 
+## lora_ver32
+
+[实验报告](../records/lora_ver32.md) · [LoRA 训练与逐轮回放](trio_v32.md) · [C 的蒸馏与计算](../records/distill_v32.md) · [B 的无损计算](../records/b_speed_v32.md)
+
+在 finals 下，使用 Python 3.11、NumPy 1.26.4、contest-harness 1.0.10。DATA 是公开数据根目录，CHECKPOINTS 是按官方配置从零训练所得的起点目录，OUT 是仓库外新建的绝对路径。以下回放固定动作，不需要云端接口。
+
+```bash
+set -eu
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$OUT"
+python package.py all
+(cd dist && sha256sum -c ../SHA256SUMS)
+python check_inputs.py "$DATA" "$CHECKPOINTS"
+for f in test_*.py; do
+    case "$f" in
+        test_v5.py) python "$f" "$DATA" "$CHECKPOINTS" ;;
+        test_v6.py) python "$f" "$DATA" ;;
+        *) python "$f" ;;
+    esac
+done
+python training/lifetime_oracle_v32.py "$DATA" "$OUT/oracle.json"
+python training/bench_random_v32.py "$DATA" "$OUT/random32" --workers 3
+for mode in sparse early middle late; do
+    python training/replay_c_v23.py "$DATA" "$OUT/control-$mode" "$mode" --versions v31 v32 --actions A6 A1
+done
+```
+
+先核对每个父件的固定候选和事后上限。相同状态下选择器的机会由一步对照衡量，连续部署收益用 SDK 回放。后者每个窗口留出一整台，其余三台重新训练，五批各预测五条，下一批来临前释放四条给训练、一条给验收。验证文件只用于验收。真实采样另见训练说明，ORACLE 可直接使用上面的 oracle.json。若已生成该文件，请跳过重复生成步骤。
+
 ## lora_ver31
 
 [实验报告](../records/lora_ver31.md) · [B 资源开销与复测](../records/b_cpu_v31.md) · [LoRA 三次独立训练及云端核对](trio_v31.md)

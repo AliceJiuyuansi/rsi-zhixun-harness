@@ -3,7 +3,13 @@ from itertools import combinations_with_replacement
 import numpy as np
 
 
-def observe(raw, stats=None, counts=None):
+# Cubics reuse quadratic terms in the original left-to-right product order.
+_I, _J = np.array(list(combinations_with_replacement(range(5), 2))).T
+_IJ = np.repeat(np.arange(5, 20), 5-_J)
+_K = np.array([k for _, _, k in combinations_with_replacement(range(5), 3)])
+
+
+def observe(raw, stats=None, counts=None, *, deferred=None):
     import sysid_v30
     s = np.asarray(raw, dtype=float)
     if s.shape != (512, 18) or not np.isfinite(s).all():
@@ -17,12 +23,11 @@ def observe(raw, stats=None, counts=None):
     theta = np.sqrt(t/518.67)
     inputs = [(fan/theta-2050.)/300., (mach-.58)/.12, (t-480.)/24.,
               np.log(p/8.), (angle-65.)/15.]
-    terms = list(inputs)
-    for i, j in combinations_with_replacement(range(5), 2):
-        terms.append(inputs[i]*inputs[j])
-    for i, j, k in combinations_with_replacement(range(5), 3):
-        terms.append(inputs[i]*inputs[j]*inputs[k])
-    design = np.column_stack(terms)
+    terms = np.empty((55, len(s)))
+    terms[:5] = inputs
+    np.multiply(terms[_I], terms[_J], out=terms[5:20])
+    np.multiply(terms[_IJ], terms[_K], out=terms[20:])
+    design = np.ascontiguousarray(terms.T)
     low = np.log(t24/t)/np.log(p24/p)
     high = np.log(t30/t24)/np.log(p30/p24)
     response = np.log(np.column_stack((core/theta/8000., t24/t, t30/t24, t48/t30,
@@ -39,4 +44,9 @@ def observe(raw, stats=None, counts=None):
                 stats[name] += value
             else:
                 stats[name] = value
+    if deferred is not None:
+        # Prediction evaluates the frozen state first to determine which
+        # equilibrium regressions have nonzero coefficients on this flight.
+        deferred.update(design=design, response=response)
+        return np.r_[x, y, legs, np.zeros(sysid_v30.WIDTH), 1.]
     return np.r_[x, y, legs, sysid_v30.observe(s, counts, design, response), 1.]
