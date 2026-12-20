@@ -1,5 +1,40 @@
 # 训练和实验记录
 
+## lora_ver31
+
+[实验报告](../records/lora_ver31.md) · [B 资源开销与复测](../records/b_cpu_v31.md) · [LoRA 三次独立训练及云端核对](trio_v31.md)
+
+在仓库的 finals 下执行。DATA 指向官方 v4 数据目录，LOG 是仓库外的新目录。使用 Python 3.11、NumPy 1.26.4、官方 SDK 1.0.10。公开训练文件内按时间划分，公开验证只做验收和评估。
+
+```bash
+set -eu
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+python package.py lora_ver30
+python package.py lora_ver31
+python test_v31.py
+python test_v30_b.py
+python test_b_cpu_v31.py
+python training/bearing_oracle_v31.py "$DATA" "$LOG" --sdk
+python training/bearing_stress_v31.py "$DATA" "$LOG/stress.json"
+python training/bearing_stress_v31.py "$DATA" "$LOG/shifted.json" --shifted
+python training/bearing_live_v31.py "$DATA" "$LOG/shifted.json" "$LOG/dry"
+```
+
+1. [候选实验](bearing_oracle_v31.py)从 ZIP 加载算法。基础模型用 B 配置的 seed 42 训练。训练集尾部 390 条不参与提示训练。启动监督使用前缀训练、后续 120 条内部验收、再往后 78 条打分。更新监督按 9 种批宽和不同截点模拟释放。各批轮换 5 种留验位置，同一父件比较所有合法动作和保留。预测后才能将对应训练行加入下一步。动作风险是下一批、其余全部未来行和已留验行的 MSE 按 60%、10%、30% 加权后开平方。按风险最小的合格动作生成标签，相对保留不足 1% 则标保留。
+2. 为模拟两种安装增益，只对训练前缀中预留的原始验收行做 0.7 或 1.4 倍振幅变换，功率谱在对数域做等价平移。来批和训练行均不变。另保留增益 1 的同源压力对照，不进入监督。纯训练文件模拟中的起点固定为 forward，可单独定位更新差异。公开验证文件只在写完监督和 Oracle 后通过 `--sdk` 读取，用于复算固定动作和验收。真实启动选择另由 SDK 核对。
+3. `oracle.json` 汇总未审核和审核后单步上限。`counterfactual.json` 保存父件、候选和各项风险。`bpanel.json` 是去重后的 B 提示候选集。实际抽样需继续执行[LoRA 说明](trio_v31.md)。`sdk-fixed.json` 为相同公开数据日程的固定动作模拟。实验目录保留各自输入、回执、样本摘要和全过程记录，均不放进参赛包。
+4. [随机留验](bearing_stress_v31.py)的第一组在每个窗口的末尾划 5 批，每批宽度为 39、52、65、78、91、104、117、130、156 之一，每批随机留出约五分之一。第二组将终点提前半批，改用 46、58、71、85、99、114、122、139、148 和五个新种子。窗口互相重叠。两组都是开发压力测试。旧版控制共用冻结起点，切回原先的校准和验收。模拟比较每批一次候选，不执行下一轮重试。单独的真实 SDK 十轮回放保留重试。
+5. [跨窗口实际选项](bearing_live_v31.py)先用固定 track 确认每个窗口逐项复现，随后使用发布模型的权重回执。保持 forward 起点不变，动态调用四次并将部署结果传给下一批。TOK、PT、权重 JSON 与正式训练记录使用同一配置。执行以下命令会调用计费推理。只在同一组数据、权重和提示下复用上次中断前的原始请求与响应。
+
+```bash
+python training/bearing_live_v31.py "$DATA" "$LOG/shifted.json" "$LOG/online" \
+  --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+```
+
+若要复现早期两次训练，先用 `python training/rebuild_rc2_v31.py "$CONTROL"` 创建隔离目录，再在其中的 finals 重新生成控制版监督和摘要。控制版的历史否决直接保留父件，发布版会先检查较短的预测跨度。不得将控制版 ZIP 作为发布版提交。
+
 ## lora_ver30
 
 [配对实验](../records/lora_ver30.md) · [B 的分批计算与耗时](../records/ims_v30.md) · [C 的辨识消融](../records/sysid_v30.md) · [三次 LoRA 微调、监督构造与在线复核](trio_v30.md)

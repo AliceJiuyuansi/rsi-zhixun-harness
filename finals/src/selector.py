@@ -156,6 +156,8 @@ def narrow(obs):
 
 def names(obs):
     mapping = {"A8": "hold"}
+    if obs["task"] == "B" and (obs.get("bearing") or "A4" in obs["choices"]):
+        return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
         return dict(mapping, A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
@@ -258,6 +260,10 @@ def transfer_messages(obs):
                 err = obs.get("parent_error") or obs["train_error"]
                 body["x"] = [obs["new"], round(err[0], 1), round(10*err[1]),
                              round(obs["outlook"], 1)]
+                if task == "B" and "bearing" in obs:
+                    ref = obs["train_error"]
+                    body["base"] = [round(ref[0], 1), round(10*ref[1])]
+                    body["wear"] = obs["bearing"]
                 if task == "C":
                     body["x"] += [round(v) for v in obs["cohort"][:2]]
                     body["x"] += [round(v) for v in obs.get("fleet", [])]

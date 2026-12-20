@@ -17,6 +17,9 @@ ADAPT = {"B": {"A0": {"strength": .75}, "A2": {"strength": .9}},
 
 
 def updates(task, head, count):
+    if task == "B" and head.get("bearing"):
+        from bearing_v31 import UPDATE
+        return UPDATE
     if task == "C" and head.get("transfer") in (29, 30):
         from device_state import UPDATE
         return UPDATE
@@ -93,6 +96,9 @@ def _fit(parent, train, spec, half=None):
         if spec not in updates(task, parent.meta["signal_v5"], int(train["new"].sum())).values() or not train["new"].any():
             raise ValueError("update requires new training rows")
         head = child.meta["signal_v5"]
+        if task == "B" and head.get("bearing"):
+            from bearing_v31 import fit as advance
+            return advance(parent, train, spec)
         if head.get("transfer") == 9:
             if task == "C":
                 head.pop("scale_readout", None)
@@ -174,6 +180,8 @@ def _fit(parent, train, spec, half=None):
             head["transfer_bias"] = bias
     if half is not None:
         head["forward_half"] = half
+    if task == "B":
+        head["bearing"] = True
     head["weights"] = weights.tolist()
     head["anchor"] = sha256(json.dumps(head, sort_keys=True, allow_nan=False).encode()).hexdigest()
     child.meta["signal_v5"] = head
@@ -264,11 +272,17 @@ def project(model, x):
         out += head["spec"]["cap"]*np.clip((severity-1)*3, 0, 1)*np.minimum(head["tail"]-out, 0)
         # Relative RMS normalizes mounting gain. Use physical amplitude for locality.
         signature = np.log(np.maximum(x[:, 5], 1e-9)/np.maximum(x[:, 7], 1e-9))
+    if task == "B" and head.get("bearing"):
+        from bearing_v31 import augment
+        return augment(out, signature, x)
     return np.column_stack((out, signature))
 
 
 def corrected(meta, projection):
     head = meta["signal_v5"]
+    if head.get("bearing"):
+        from bearing_v31 import read
+        return read(head, projection)
     if head.get("transfer") in (29, 30):
         import device_state
         return device_state.predict(head, projection)
@@ -301,7 +315,7 @@ def predict(model, x):
     return corrected(model.meta, project(model, x))
 
 
-def _lookup(path, anchor, width=2):
+def _lookup(path, anchor, width=2, releases=None):
     if not anchor or not path.is_file() or path.stat().st_size > 4*1024**2:
         return {}, set(), None
     try:
@@ -309,10 +323,25 @@ def _lookup(path, anchor, width=2):
             if f["anchor"].item() != anchor:
                 return {}, set(), None
             keys, values, flags = f["keys"], f["values"], f["new"]
+            if releases is not None:
+                cohort = f["cohort"]
+                bands = f["bands"]
+                use = cohort > 0 if f["train_only"].item() else np.ones(len(keys), bool)
+                if (cohort.shape != (len(keys),) or cohort.dtype != np.int16
+                        or bands.shape != (int(use.sum()), width-3)
+                        or values.shape != (len(keys), 3) or bands.dtype != np.int8):
+                    return {}, set(), None
+                expanded = np.zeros((len(keys), width))
+                expanded[:, :3] = values
+                expanded[use, 3:] = bands
+                values = expanded
             if (keys.dtype != np.dtype("V16") or values.shape != (len(keys), width)
                     or flags.shape != (len(keys),) or not np.isfinite(values).all()):
                 return {}, set(), None
-            return dict(zip(keys.tolist(), values)), set(keys[flags].tolist()), f["digest"].item()
+            result = dict(zip(keys.tolist(), values)), set(keys[flags].tolist()), f["digest"].item()
+            if releases is not None:
+                releases.update(zip(keys.tolist(), cohort.tolist()))
+            return result
     except (OSError, ValueError, KeyError, IndexError, BadZipFile, EOFError):
         return {}, set(), None
 
@@ -334,8 +363,12 @@ def splits(model, data, state):
             width = projection_width(head)
         elif head.get("transfer") == 24:
             from life_state import WIDTH as width
-        old, prior, digest = _lookup(file, anchor, width)
-        projection = dict(lookup=old, model=model if anchor else None, digest=digest)
+        releases = None
+        if head.get("bearing"):
+            from bearing_v31 import WIDTH as width
+            releases = {}
+        old, prior, digest = _lookup(file, anchor, width, releases)
+        projection = dict(lookup=old, model=model if anchor else None, digest=digest, width=width)
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
         keys = projection["keys"]
         if not old or not any(k in old for k in keys):
@@ -349,6 +382,12 @@ def splits(model, data, state):
             # outstanding set from the current training file, even on reorder.
             used = set(head["consumed"])
             mask = np.array([key.hex() not in used for key in keys])
+        if meta["profile"] == "B":
+            # Use hashed training/validation row identities solely for release
+            # accounting. No query identifiers or chronology enter inference.
+            releases = releases or {}
+            nxt = 1+max(releases.values()) if releases else 0
+            split["cohort"] = np.array([releases.get(k, nxt) for k in keys], dtype=np.int16)
         split.update(projected=bool(anchor), new=mask, keys=keys, file=file)
         return split
     train = TrainingSplit(load("train", data.train_path, stats))
@@ -364,8 +403,15 @@ def save_projection(selected, splits):
     if anchor:
         for split in splits:
             values = split["x"] if split["projected"] else project(selected, split["x"])
+            aux = {}
+            if selected.meta["signal_v5"].get("bearing"):
+                train = isinstance(split, TrainingSplit)
+                groups = split["cohort"]
+                bands = values[groups > 0, 3:] if train else values[:, 3:]
+                aux = dict(bands=bands.astype(np.int8), cohort=groups, train_only=train)
+                values = values[:, :3]
             np.savez(split["file"], anchor=anchor, digest=split["sha256"], new=split["new"],
-                     keys=np.array(split["keys"], dtype="V16"), values=values)
+                     keys=np.array(split["keys"], dtype="V16"), values=values, **aux)
 
 
 def measure(model, val):
@@ -385,7 +431,7 @@ def score_projection(head, val, pred):
     recent = val["new"]
     if head.get("bank") and "forecast" in head["bank"][-1]:
         result["cohort_forecast"] = True
-    if head.get("bank") and "mix" in head["bank"][-1]:
+    if head.get("clock_b") or (head.get("bank") and "mix" in head["bank"][-1]):
         result["bearing_forecast"] = True
     if recent.any() and not recent.all():
         result.update(fresh_rmse=rmse(recent), historic_rmse=rmse(~recent), fresh_n=int(recent.sum()))
@@ -471,6 +517,9 @@ def retry_delta(parent, trial):
 
 def select_update(task, parent, child, train, before, val):
     """One fit, discrete readout selection. Never use validation to fit a shift."""
+    if task == "B" and child.meta["signal_v5"].get("bearing"):
+        from bearing_v31 import review
+        return review(parent, child, train, before, val)
     if task == "C" and child.meta["signal_v5"].get("transfer") in (29, 30):
         import device_state
         return device_state.review(parent, child, train, before, val)

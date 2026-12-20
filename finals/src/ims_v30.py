@@ -69,6 +69,8 @@ def read(raw, projection):
     """Reuse projections, never targets. Training and validation have independent lookups."""
     model, old = projection["model"], projection["lookup"]
     prior, digest = _prefix(raw, old, projection.get("digest"))
+    # A standalone full read has no row cache. The file digest remains mandatory.
+    full = projection.get("full") and model is None and not old
     if model is None and old:
         raise ValueError("cached projections need their matching B model")
     ids, targets, keys, seen = [], [], [], set()
@@ -83,7 +85,9 @@ def read(raw, projection):
         left, start = start, end + 1
         if left == end or (raw[left:left+1].isspace() and not raw[left:end].strip()):
             continue
-        if len(keys) < len(prior):
+        if full:
+            key = None
+        elif len(keys) < len(prior):
             key = prior[len(keys)]
         else:
             if raw[end-1:end] == b"\r":
@@ -123,7 +127,7 @@ def read(raw, projection):
         features(wave[:len(tile)], matrix[i:i+len(tile)])
     if model is not None:
         import drift
-        result = np.empty((len(ids), 2))
+        result = np.empty((len(ids), projection.get("width", 2)))
         if old:
             for i, key in enumerate(keys):
                 if key in old:
@@ -131,6 +135,7 @@ def read(raw, projection):
         if missing:
             result[missing] = drift.project(model, matrix)
         matrix = result
-    projection["keys"] = keys
+    if not full:
+        projection["keys"] = keys
     return dict(ids=ids, x=matrix, cache_hits=len(ids)-len(missing),
                 y=np.asarray(targets, dtype=np.float64), paths=SCHEMA, sha256=digest)

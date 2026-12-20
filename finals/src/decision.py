@@ -3,7 +3,7 @@
 from baselines.data import json_value
 
 
-VERSION = "lora_ver30"
+VERSION = "lora_ver31"
 from selector import dump as encode, small as compact
 
 

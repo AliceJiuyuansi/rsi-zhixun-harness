@@ -27,10 +27,10 @@ def main():
     # Only the private replay tool changes here, never the contents of the ZIP.
     replay = target/"training/evaluate_v15.py"
     source = replay.read_text()
-    suffix = '"27", "28", "29", "30"):'
+    suffix = '"27", "28", "29", "30", "31"):'
     if source.count(suffix) != 2:
         raise ValueError("unexpected sampler cap in SDK replay tool")
-    replay.write_text(source.replace(suffix, '"27", "28", "29"):'))
+    replay.write_text(source.replace(suffix, '"27", "28", "29", "31"):'))
     manifest = target/"SHA256SUMS"
     line = FINAL+"  lora_ver30.zip"
     s = manifest.read_text()

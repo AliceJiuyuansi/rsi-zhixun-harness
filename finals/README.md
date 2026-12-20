@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver30](records/lora_ver30.md)。B 分批计算频带能量并复用已验证投影。C 增加单次飞行动态辨识，保留独立验收的长期时钟。A 模型和三任务接口保持原样。见[新 LoRA 训练记录](records/lv30-abc-focus-r16-e5-s3030.md)与[复现步骤](training/README.md#lora_ver30)。
+当前发布 [lora_ver31](records/lora_ver31.md)。B 联合使用退化速度、振动和历史频谱识别工况，预测跨度可按独立验收结果缩短。A、C 工业模型保持 ver30。见[本版 LoRA](records/lv31-abc-review-r16-e5-s3030.md)、[B 的资源实验](records/b_cpu_v31.md)与[复现步骤](training/README.md#lora_ver31)。
 
 ## 现场赛目录速查
 
@@ -17,6 +17,8 @@
 现场赛开发从 `finals/` 进入。仓库根目录另有选拔赛源码和交付资料。查旧版时先按[版本名](#选择版本)定位报告，再按报告中的微调编号核对训练记录。数据、SDK、模型、原始日志、权重路径和认证信息保存在仓库之外。
 
 ## 历史发布与实验
+
+[lora_ver30](records/lora_ver30.md) 引入 B 的分批计算和 C 的单次飞行动态辨识。[lora_ver29](records/lora_ver29.md) 引入 C 的多维健康状态与短期独立预测。
 
 [lora_ver28](records/lora_ver28.md)。仅修改 C。根据磨损可信度、热异常和预测寿命调整冷启动预测，首次采用设备更新时退出。继续使用 [ver25 的持久化 Sampler](records/lv25-abc-types-r16-e5-s2525.md)。见[复现步骤](training/README.md#lora_ver28)。
 
@@ -74,6 +76,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver31` | B 联合估计寿命下降速度和频谱相似度，逐批验收，重新训练选择器 |
 | `lora_ver30` | B 分批读取振动数据，C 引入工况校准和滞后响应模型，三次独立微调选择器 |
 | `lora_ver29` | C 引入飞行方向响应、短期寿命预测和四种初始动作，重新训练选择器 |
 | `lora_ver28` | C 加强冷启动高估修正，单独复核首次采用的设备更新，沿用 ver25 选择器 |
@@ -136,7 +139,9 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver30
+python finals/package.py lora_ver31
+python finals/test_v31.py
+python finals/test_b_cpu_v31.py
 python finals/test_v30.py
 python finals/test_v30_b.py
 python finals/test_v29.py

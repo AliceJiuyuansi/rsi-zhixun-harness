@@ -147,11 +147,15 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
     raw = path.read_bytes()
-    if (extend and projection is not None and task == "regression"
+    if (extend and task == "regression" and (projection is not None or (cache is None and stats is None))
             and expected_paths is not None and len(expected_paths) == 8):
         import ims_v30
         if expected_paths == ims_v30.SCHEMA:
-            return ims_v30.read(raw, projection)
+            if projection is not None:
+                return ims_v30.read(raw, projection)
+            # Full B reads (including independent candidate validation) need all 136
+            # features. Never reuse a projection or keep any row from a previous call.
+            return ims_v30.read(raw, dict(model=None, lookup={}, full=True))
     ids, features, targets = [], [], []
     seen = set()
     paths = expected_paths

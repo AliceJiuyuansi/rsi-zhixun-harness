@@ -1,31 +1,5 @@
 {
-  "lora_ver29": {
-    "src/ims.py": "src/ims.py",
-    "harness.toml": "harness.toml",
-    "src/contest_submission.py": "variants/lora_ver29/src/contest_submission.py",
-    "src/decision.py": "variants/lora_ver29/src/decision.py",
-    "src/evidence.py": "src/evidence.py",
-    "src/selector.py": "variants/lora_ver29/src/selector.py",
-    "src/baselines/__init__.py": "src/baselines/__init__.py",
-    "src/baselines/data.py": "variants/lora_ver29/src/baselines/data.py",
-    "src/baselines/model.py": "src/baselines/model.py",
-    "src/baselines/predict.py": "src/baselines/predict.py",
-    "src/signals.py": "variants/lora_ver29/src/signals.py",
-    "src/drift.py": "variants/lora_ver29/src/drift.py",
-    "src/adaptation.py": "src/adaptation.py",
-    "src/forward_gate.py": "src/forward_gate.py",
-    "src/life_state.py": "variants/lora_ver29/src/life_state.py",
-    "src/flight.py": "variants/lora_ver29/src/flight.py",
-    "src/a_fast.py": "src/a_fast.py",
-    "src/device_state.py": "variants/lora_ver29/src/device_state.py",
-    "src/device_prior.py": "src/device_prior.py",
-    "src/thermal.py": "src/thermal.py",
-    "src/starter_guard.py": "src/starter_guard.py",
-    "src/cold_v27.py": "src/cold_v27.py",
-    "src/cold_v28.py": "src/cold_v28.py",
-    "src/health_v29.py": "src/health_v29.py"
-  },
-  "lora_ver30": {
+  "lora_ver31": {
     "src/ims.py": "src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "src/contest_submission.py",
@@ -52,10 +26,66 @@
     "src/health_v29.py": "src/health_v29.py",
     "src/ims_v30.py": "src/ims_v30.py",
     "src/sysid_v30.py": "src/sysid_v30.py",
+    "src/response_v30.py": "src/response_v30.py",
+    "src/bearing_v31.py": "src/bearing_v31.py"
+  },
+  "lora_ver29": {
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver29/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver29/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "variants/lora_ver29/src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "variants/lora_ver29/src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/signals.py": "variants/lora_ver29/src/signals.py",
+    "src/drift.py": "variants/lora_ver29/src/drift.py",
+    "src/adaptation.py": "src/adaptation.py",
+    "src/forward_gate.py": "src/forward_gate.py",
+    "src/life_state.py": "variants/lora_ver29/src/life_state.py",
+    "src/flight.py": "variants/lora_ver29/src/flight.py",
+    "src/a_fast.py": "src/a_fast.py",
+    "src/device_state.py": "variants/lora_ver29/src/device_state.py",
+    "src/device_prior.py": "src/device_prior.py",
+    "src/thermal.py": "src/thermal.py",
+    "src/starter_guard.py": "src/starter_guard.py",
+    "src/cold_v27.py": "src/cold_v27.py",
+    "src/cold_v28.py": "src/cold_v28.py",
+    "src/health_v29.py": "src/health_v29.py"
+  },
+  "lora_ver30": {
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
+    "harness.toml": "harness.toml",
+    "src/contest_submission.py": "variants/lora_ver30/src/contest_submission.py",
+    "src/decision.py": "variants/lora_ver30/src/decision.py",
+    "src/evidence.py": "src/evidence.py",
+    "src/selector.py": "variants/lora_ver30/src/selector.py",
+    "src/baselines/__init__.py": "src/baselines/__init__.py",
+    "src/baselines/data.py": "variants/lora_ver30/src/baselines/data.py",
+    "src/baselines/model.py": "src/baselines/model.py",
+    "src/baselines/predict.py": "src/baselines/predict.py",
+    "src/signals.py": "src/signals.py",
+    "src/drift.py": "variants/lora_ver30/src/drift.py",
+    "src/adaptation.py": "src/adaptation.py",
+    "src/forward_gate.py": "src/forward_gate.py",
+    "src/life_state.py": "src/life_state.py",
+    "src/flight.py": "src/flight.py",
+    "src/a_fast.py": "src/a_fast.py",
+    "src/device_state.py": "src/device_state.py",
+    "src/device_prior.py": "src/device_prior.py",
+    "src/thermal.py": "src/thermal.py",
+    "src/starter_guard.py": "src/starter_guard.py",
+    "src/cold_v27.py": "src/cold_v27.py",
+    "src/cold_v28.py": "src/cold_v28.py",
+    "src/health_v29.py": "src/health_v29.py",
+    "src/ims_v30.py": "variants/lora_ver30/src/ims_v30.py",
+    "src/sysid_v30.py": "src/sysid_v30.py",
     "src/response_v30.py": "src/response_v30.py"
   },
   "lora_ver28": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver28/src/contest_submission.py",
     "src/decision.py": "variants/lora_ver28/src/decision.py",
@@ -80,7 +110,7 @@
     "src/cold_v28.py": "src/cold_v28.py"
   },
   "lora_ver27": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver27/src/contest_submission.py",
     "src/decision.py": "variants/lora_ver27/src/decision.py",
@@ -104,7 +134,7 @@
     "src/cold_v27.py": "src/cold_v27.py"
   },
   "lora_ver26": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver26/src/contest_submission.py",
     "src/decision.py": "variants/lora_ver26/src/decision.py",
@@ -127,7 +157,7 @@
     "src/starter_guard.py": "src/starter_guard.py"
   },
   "lora_ver25": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver25/src/contest_submission.py",
     "src/decision.py": "variants/lora_ver25/src/decision.py",
@@ -149,7 +179,7 @@
     "src/thermal.py": "src/thermal.py"
   },
   "lora_ver24": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver24/src/contest_submission.py",
     "src/decision.py": "variants/lora_ver24/src/decision.py",
@@ -167,7 +197,7 @@
     "src/flight.py": "variants/lora_ver28/src/flight.py"
   },
   "lora_ver23": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver23/src/contest_submission.py",
@@ -191,7 +221,7 @@
     "src/cohort.py": "src/cohort.py"
   },
   "lora_ver22": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver22/src/contest_submission.py",
@@ -214,7 +244,7 @@
     "src/trajectory.py": "variants/lora_ver22/src/trajectory.py"
   },
   "lora_ver21": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver22/src/contest_submission.py",
@@ -237,7 +267,7 @@
     "src/trajectory.py": "variants/lora_ver21/src/trajectory.py"
   },
   "lora_ver20": {
-    "src/ims.py": "src/ims.py",
+    "src/ims.py": "variants/lora_ver30/src/ims.py",
     "src/c_inverse.py": "src/c_inverse.py",
     "harness.toml": "harness.toml",
     "src/contest_submission.py": "variants/lora_ver20/src/contest_submission.py",

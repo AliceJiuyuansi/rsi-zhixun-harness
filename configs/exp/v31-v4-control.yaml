@@ -1,0 +1,25 @@
+version: lora_ver31
+control: lora_ver30
+protocol: contest.harness.package.v1
+sdk: 1.0.10
+fit_split: public/train.jsonl
+validation: evaluation_and_selection
+checks:
+  A: preserve_choices_checkpoints_and_predictions
+  B: [oracle, cold, updates, old_cohorts, final, cpu, upload_size, raw_waveform]
+  C: preserve_native_and_brief_folds
+B:
+  seed: 42
+  training_tail_held_out: 390
+  width: 78
+  update_actions: [track, memory, pace, hold]
+  history_failure_horizons: [0.5, 0.0]
+  counterfactual_mse_weights: [0.6, 0.1, 0.3]
+  source_gain_controls: [0.7, 1.4, 1.0]
+  primary_seeds: [310083, 310085, 310091, 310093, 310096]
+  shifted_seeds: [311101, 311107, 311111, 311119, 311123]
+sampler:
+  base: Qwen/Qwen3.5-4B
+  fresh_adapter: true
+  require_oracle_before_training: true
+  require_real_sdk_replay: true

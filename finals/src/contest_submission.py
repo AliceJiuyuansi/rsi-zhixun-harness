@@ -159,12 +159,10 @@ class Session:
             if added and cached and any(opts.values()):
                 obs.update(cached.get("evidence", {}))
             if self.meta["profile"] == "B" and added and train is not None and train["projected"] and any(opts.values()):
-                stats = adaptation.summary(self.meta["signal_v5"], train)
-                obs["train_error"] = [stats["residual"], stats["over"]]
-                estimate = forward_gate.forecast(self.meta["profile"], self.meta["signal_v5"], train)
-                obs["outlook"] = round(estimate["forward"], 2)
+                from bearing_v31 import evidence
+                obs.update(evidence(self.parent, train))
             if added and any(opts.values()):
-                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "cohort", "parent_error", "outlook", "reversal", "fleet") if k in obs}
+                self.evidence = {k: sel.small(obs[k]) for k in ("train_error", "bearing", "cohort", "parent_error", "outlook", "reversal", "fleet") if k in obs}
         # A deliberate no-op applies only to this exact parent and these two files.
         retained = bool(cached and cached.get("voluntary_hold"))
         if retained:

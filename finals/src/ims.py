@@ -46,6 +46,10 @@ def predict(model, inputs):
     out += head["spec"]["cap"]*min(1., max(0., (severity-1)*3))*min(0., head["tail"]-out)
     p = min(life, max(0., out-head.get("forward_half", 0.)))
     signature = math.log(max(rms, 1.e-9)/max(relative, 1.e-9))
+    if "clock_b" in head:
+        from bearing_v31 import single
+        level = math.log(max(1.e-9, recent*relative/max(rms, 1.e-9)))
+        return single(model, head, p, signature, level, energy)
     delta = 0.
     for local in head.get("bank", []):
         shift = local["offset"]
