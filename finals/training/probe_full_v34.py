@@ -7,6 +7,7 @@ The public validation RMSE is not an estimate of the official S1 score.
 """
 from argparse import ArgumentParser
 from hashlib import sha256
+from state_check_v36 import state_ok
 import json
 import math
 import os
@@ -120,7 +121,7 @@ def run(args, tmp):
                 if (rec["policy"] != archive.stem or rec["parent_sha256"] != parent
                         or rec["train_sha256"] != report["train_sha256"]
                         or rec["validation_sha256"] != report["validation_sha256"]
-                        or rec["round"] != step or not rec["state_saved"]
+                        or rec["round"] != step or not state_ok(rec)
                         or len(rec["results"]) > 1 or len(host.queries) != 1
                         or c["choice"] != rec["choice"] or rec["choice"] not in rec["allowed"]):
                     raise ValueError("inconsistent selection or unexpected data release")
@@ -178,10 +179,10 @@ if __name__ == "__main__":
         cli.add_argument("--"+name, type=Path)
     cli.add_argument("--execute", action="store_true", help="two paid calls per prompt setting")
     cli.add_argument("--brief", action="store_true", help="also run the extended prompt")
-    cli.add_argument("--version", type=int, choices=(34, 35), default=34)
+    cli.add_argument("--version", type=int, choices=(34, 35, 36), default=34)
     args = cli.parse_args()
-    if args.version == 35:
-        COLD = ("lifetime", "scale")
+    if args.version in (35, 36):
+        COLD = ("lifetime", "flight") if args.version == 36 else ("lifetime", "scale")
     if args.execute and not (args.weights and args.tokenizer and args.python):
         cli.error("--execute needs --weights --tokenizer and --python")
     if args.brief and not args.execute:

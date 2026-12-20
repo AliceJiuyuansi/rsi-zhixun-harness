@@ -1,7 +1,6 @@
 """Shared, versioned online/offline candidate protocol. No post-action fields."""
 
 import hashlib, json
-from baselines.data import json_value
 
 
 SYSTEM = (
@@ -27,6 +26,7 @@ def small(x):
 
 
 def parse(raw, allowed):
+    from baselines.data import json_value
     try:
         if not isinstance(raw, str) or len(raw) > 160:
             raise ValueError()
@@ -159,8 +159,8 @@ def names(obs):
     if obs["task"] == "B" and (obs.get("bearing") or "A4" in obs["choices"]):
         return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
-        extra = ({"A12": "scale", "A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
-                 else {"A9": "local", "A10": "balance", "A11": "pace"})
+        extra = ({"A13": "flight", "A12": "scale", "A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
+                 else {"A9": "local", "A10": "balance", "A11": "pace", "A14": "arrival"})
         return dict(mapping, **extra, A1="lifetime" if obs["signal"] == "init" else "carry",
                     A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
@@ -357,10 +357,14 @@ def choose(rnd, obs, calls):
     import time
 
     msg = transfer_messages(obs) if "signal" in obs else messages(obs)
-    start = time.monotonic()
     short = obs.get("task") == "C" or (obs.get("task") == "B" and bool(obs.get("failed")))
     budget = 10 if obs.get("robust") and short else 40
-    reply = rnd.model(msg, max_tokens=min(budget, rnd.max_output_tokens), temperature=0, enable_thinking=False)
+    if obs.get("lean") and obs.get("signal") == "hold":
+        budget = 2  # hold and EOS. Still issue a real, synchronous SDK call.
+    limit = min(budget, rnd.max_output_tokens)
+    start, cpu = time.monotonic(), time.process_time()
+    reply = rnd.model(msg, max_tokens=limit, temperature=0, enable_thinking=False)
+    elapsed, local = time.monotonic() - start, time.process_time() - cpu
     raw = reply.text
     mapping = {k: k for k in obs["choices"]}
     if "signal" in obs:
@@ -386,7 +390,7 @@ def choose(rnd, obs, calls):
             mapping=mapping,
             observation=json.loads(msg[-1]["content"]),
             input_sha256=hashlib.sha256(dump(msg).encode()).hexdigest(),
-            seconds=time.monotonic() - start,
+            seconds=elapsed, cpu_seconds=local, max_tokens=limit,
             tokens={
                 k: usage[k]
                 for k in ("prompt_tokens", "completion_tokens", "total_tokens")

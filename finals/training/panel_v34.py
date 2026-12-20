@@ -39,9 +39,10 @@ def digest(body):
 
 def message(parent, train, metrics, refused=None):
     tried = [] if not refused else [dict(choice=refused[0], train=train["sha256"], steps=1, accepted=False)]
-    lean = decision.VERSION == "lora_ver35"
+    modern = decision.VERSION == "lora_ver36"
+    lean = modern or decision.VERSION == "lora_ver35"
     choices, obs = drift.menu(parent.meta, train["sha256"], metrics, tried, 1,
-                              int(train["new"].sum()), control=35 if lean else True)
+                              int(train["new"].sum()), control=36 if modern else 35 if lean else True)
     if lean:
         import control_v35
         fleet, state, check = control_v35.observe(parent, train, metrics)
@@ -81,6 +82,18 @@ def trajectory(unit, rng, count):
         if i == 0:
             start = 0
         subset = np.sort(rng.choice(unit[start:start+width], 25, replace=False))
+        if decision.VERSION == "lora_ver36":
+            # Cover random sparse, uniform and contiguous sampling, including
+            # regular releases with a missing observation at either edge.
+            if i % 4 == 1:
+                subset = np.sort(rng.choice(unit, 25, replace=False))
+            if i % 4 == 3:
+                step = rng.integers(1, (len(unit)-1)//24+1)
+                start = int(rng.integers(len(unit)-24*step))
+                subset = unit[start+step*np.arange(25)]
+            if i % 4 in (1, 3):
+                yield subset.reshape(5, 5), np.full(4, (i//4 % 2)*4, dtype=int)
+                continue
         yield subset.reshape(5, 5), rng.integers(0, 5, size=4)
 
 
@@ -97,7 +110,11 @@ def forward(parent, xfit, xserve, y, raw, fit, audit, blocks, offsets, name, spl
         before = drift.measure(parent, val)
         obs = message(parent, train, before)
         deployed, rejected = {"A8": parent}, []
-        for key, spec in ds.ADAPT.items():
+        if decision.VERSION == "lora_ver36":
+            options = {k: v for k, v in obs["choices"].items() if v is not None}
+        else:
+            options = ds.ADAPT
+        for key, spec in options.items():
             child = ds.fit(parent, train, spec)
             after, review = drift.select_update("C", parent, child, train, before, val)
             ok = review["validation"] and review["passed"]
@@ -117,7 +134,7 @@ def forward(parent, xfit, xserve, y, raw, fit, audit, blocks, offsets, name, spl
             trial = rejected[(index+j) % len(rejected)]
             rows.append(example(ident+"-retry", message(parent, train, before, trial), risk, split))
         # Roll the precommitted policy, independent of future loss.
-        key = list(ds.ADAPT)[(index+5*j) % len(ds.ADAPT)]
+        key = list(options)[(index+5*j) % len(options)]
         trace.append(dict(id=ident, train=train["sha256"], mse=errors, factual=key,
                           rejected=[r[0] for r in rejected]))
         if deployed[key] is not parent:
@@ -139,7 +156,7 @@ def fold(job):
     # In v35 the development engine is excluded even as a source of
     # industrial features for policy training.
     sources = [u for i, u in enumerate(units) if device != i and
-               (decision.VERSION != "lora_ver35" or i != 3)]
+               (decision.VERSION not in ("lora_ver35", "lora_ver36") or i != 3)]
     rate = (.08, .12, .16, .2)[index % 4]
     audit = np.sort(np.concatenate([rng.choice(u[1:-1], int(rate*len(u)), replace=False) for u in sources]))
     fit = np.setdiff1d(np.concatenate(sources), audit)
@@ -168,6 +185,8 @@ def fold(job):
     cold = {"A8": float(np.mean((pred-y[starts])**2))}
     models = {}
     menu = ds.COLD35 if decision.VERSION == "lora_ver35" else ds.COLD
+    if decision.VERSION == "lora_ver36":
+        menu = ds.menu36(None, 0)
     for key, spec in menu.items():
         child = ds.fit(base, t, spec)
         measured = signals.measure(child, val)

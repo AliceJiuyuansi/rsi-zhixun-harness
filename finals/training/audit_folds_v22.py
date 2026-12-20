@@ -1,6 +1,7 @@
 """Validate live paired C calls, one held training device per fold."""
 from argparse import ArgumentParser
 import json
+from state_check_v36 import state_ok
 from pathlib import Path
 
 import numpy as np
@@ -33,7 +34,7 @@ def audit(folder, weights, versions=(21, 22)):
             if pair != reference.setdefault(i, pair):
                 raise ValueError("different training data, validation release or starting parent")
             for k, (r, c) in enumerate(zip(rounds, calls, strict=True)):
-                assert r["policy"] == version and r["state_saved"] and len(r["results"]) <= 1
+                assert r["policy"] == version and state_ok(r) and len(r["results"]) <= 1
                 assert c["model"] == uri and not c.get("replayed")
                 d, = r["calls"]
                 assert d["raw"] == c["raw"][:600]

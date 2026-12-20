@@ -16,7 +16,7 @@ def lines(path):
     return [json.loads(s) for s in path.read_text().splitlines()]
 
 
-def audit(panel, run, archive):
+def audit(panel, run, archive, spot36=False):
     meta = read(panel/"audit.json")
     cfg = read(run/"config.json")
     weights = read(run/"weights.json")
@@ -45,8 +45,23 @@ def audit(panel, run, archive):
         assert sorted(v for b in batches for v in b["ids"]) == sorted(cfg["ids"])
         assert sum(r["supervised"] for r in batches) == cfg["supervised"]
         losses.append(sum(r["metrics"]["loss_mean"]*r["supervised"] for r in batches)/cfg["supervised"])
-    calls = lines(run/"sampler.jsonl")
+    if spot36:
+        from spot_v36 import sample
+        assert meta["policy"] == "lora_ver36"
+        dev = {r["id"]: r for r in sample(rows)}
+    calls = lines(run/("sampler-spot.jsonl" if spot36 else "sampler.jsonl"))
     assert len(calls) == len(dev) and {c["id"] for c in calls} == dev.keys()
+    if spot36:
+        for c in calls:
+            row = dev[c["id"]]
+            assert c["model"] == uri and c["prompt"] == row["prompt"]
+            assert c["choice"] in row["obs"]["choices"]
+        return dict(archive=meta["archive"], panel=meta["sha256"], rank=cfg["rank"],
+                    steps=len(history), examples=len(train), epochs=cfg["epochs"],
+                    supervised=cfg["supervised"], epoch_loss=losses, spot=len(calls),
+                    fallback=sum(bool(c["fallback"]) for c in calls),
+                    decisions=[dict(task=c["task"], choice=c["choice"], raw=c["raw"],
+                                    target=c["target"]) for c in calls])
     risks, counts = [], Counter()
     for call in calls:
         r = dev[call["id"]]
@@ -56,7 +71,15 @@ def audit(panel, run, archive):
             continue
         costs = r["effective"]
         counts[call["choice"]] += 1
-        risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()), **costs))
+        if "A14" in costs:
+            # A precommitted arrival-then-local policy on the same parents.
+            risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()),
+                              arrival_then_local=costs["A14"], **{k:v for k,v in costs.items() if k != "A14"}))
+        elif meta["policy"] == "lora_ver36":
+            risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()),
+                              arrival_then_local=costs["A9"], **costs))
+        else:
+            risks.append(dict(policy=costs[call["choice"]], best=min(costs.values()), **costs))
     return dict(archive=meta["archive"], panel=meta["sha256"], rank=cfg["rank"], steps=len(history),
                 examples=len(train), epochs=cfg["epochs"], supervised=cfg["supervised"],
                 epoch_loss=losses, dev=len(calls), fallback=sum(bool(c["fallback"]) for c in calls),
@@ -65,6 +88,7 @@ def audit(panel, run, archive):
 
 if __name__ == "__main__":
     parser = ArgumentParser()
+    parser.add_argument("--spot36", action="store_true")
     for param in ("panel", "run", "archive"):
         parser.add_argument(param, type=Path)
     print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))

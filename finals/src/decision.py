@@ -1,9 +1,8 @@
 """Residual protocol, model receipts and bounded, versioned memory."""
 
-from baselines.data import json_value
 
 
-VERSION = "lora_ver35"
+VERSION = "lora_ver36"
 from selector import dump as encode, small as compact
 
 
@@ -34,6 +33,7 @@ def experience(report):
 
 
 def remember(rnd, root, history):
+    from baselines.data import json_value
     state = rnd.state_workspace(root / "state")
     path = state / "policy.json"
     by_round = {}

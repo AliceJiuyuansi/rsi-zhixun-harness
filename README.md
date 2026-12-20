@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver35](finals/records/lora_ver35.md)。C 在每次飞行上估计工况误差，并根据新增训练样本更新短期寿命预测。B 跳过不影响输出的波形统计。参见[小规模微调记录](finals/records/lv35-abc-regime-r16-e2-s3529.md)与[复现步骤](finals/training/trio_v35.md)。
+当前发布 [lora_ver36](finals/records/lora_ver36.md)。C 使用单航次寿命估计和首次观测间隔预测。A/B 减少波形解码开销，重复轮保留真实决策并单独记录 CPU 与请求时间。参见[小规模微调记录](finals/records/lv36-abc-flight-r16-e2-s3617.md)和[复现步骤](finals/training/trio_v36.md)。
 
 ## 前期比赛记录
 

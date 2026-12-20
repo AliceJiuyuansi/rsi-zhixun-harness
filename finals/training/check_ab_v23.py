@@ -3,6 +3,7 @@
 Run python training/check_ab_v23.py DATA [--dist dist] from finals after building both archives.
 Only training rows enter the fit or the five forward test batches. Public validation is audit-only.
 """
+from state_check_v36 import state_ok
 import argparse
 from copy import deepcopy
 from hashlib import sha256
@@ -50,11 +51,13 @@ def replay(data, work, key, size):
         batch = records[start:start+width]
         for _ in range(2):
             rec = deepcopy(host.step(choose)["configuration"])
-            assert rec["state_saved"] and not rec["fallback_reason"]
+            assert state_ok(rec) and not rec["fallback_reason"]
             assert len(host.queries) == len(rec["calls"]) == 1 and len(host.candidates) <= 1
             # Ignore only version and timing. Keep sampler requests, resolved specs,
             # training/validation summaries, rejections, steps and candidate digests.
-            del rec["policy"], rec["cost_seconds"], rec["calls"][0]["seconds"]
+            if rec["policy"] != "lora_ver36":
+                del rec["policy"]
+            del rec["cost_seconds"], rec["calls"][0]["seconds"]
             rec.update(request=host.queries[0], checkpoint=checkpoint_digest(host.parent))
             rounds.append(rec)
         lines = (json.dumps(dict(task=task, inputs=json.loads(row)["inputs"]))+"\n" for row in batch)
@@ -98,13 +101,32 @@ def compare(data, dist, versions=(22, 23)):
     for key in "AB":
         a, b = (t[key] for t in traces)
         for i, (x, y) in enumerate(zip(a["rounds"], b["rounds"], strict=True), 1):
+            if 36 in versions:
+                # Compare effective actions and checkpoints. The unchanged mount
+                # reports zero new rows instead of repeating the last release.
+                x, y = deepcopy(x), deepcopy(y)
+                for r in (x, y):
+                    if r.get("state_reused"):
+                        assert state_ok(r) and not r.get("new_train") and not r.get("new_validation")
+                    for field in ("policy", "elapsed_before_finish", "cpu_seconds",
+                                  "phase_wall_cpu", "state_saved", "state_reused"):
+                        r.pop(field, None)
+                    call, = r["calls"]
+                    call.pop("cpu_seconds", None)
+                    cap = call.pop("max_tokens", r["request"]["max_tokens"])
+                    assert cap == r["request"]["max_tokens"]
+                    if r["allowed"] == ["A8"]:
+                        r["request"].pop("max_tokens")
+                        if r["reused_measurement"]:
+                            r.pop("new_train", None)
+                            r.pop("new_validation", None)
             if x != y:
                 fields = sorted(k for k in x.keys() | y.keys() if k not in x or k not in y or x[k] != y[k])
                 raise AssertionError(f"{key} round {i} differs in {fields}")
         if a["predictions"] != b["predictions"]:
             raise AssertionError(f"{key} SDK predictions differ")
         adopted = [r["round"] for r in a["rounds"] if r["model_adopted"]]
-        print(key, "10 identical rounds, adopted", adopted, "identical SDK predictions", a["samples"])
+        print(key, "10 matching decisions, adopted", adopted, "identical SDK predictions", a["samples"])
 
 
 if __name__ == "__main__":

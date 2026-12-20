@@ -5,11 +5,38 @@ import sys
 
 try:
     from .model import Model
-    from .data import flatten, json_value
+    from .data import CW_SCHEMA, decode_signal, flatten, json_value
 except ImportError:
     from model import Model
-    from data import flatten, json_value
+    from data import CW_SCHEMA, decode_signal, flatten, json_value
 import numpy as np
+
+
+def _cwru(model, head, inputs):
+    """A fitted spectral classifier never consumes the six starter statistics."""
+    if (model.meta["paths"] != CW_SCHEMA or not isinstance(inputs, dict)
+            or inputs.keys() != {"cwru_f64le"}):
+        raise ValueError("expected CWRU waveform")
+    from signals import features
+    signal = decode_signal(inputs)
+    x = signal - signal.mean()
+    if not np.square(x).sum():
+        raise ValueError("constant vibration signal")
+    bands = features(signal, None)
+    if not np.isfinite(bands).all():
+        raise ValueError("invalid CWRU spectrum")
+    # Keep only immutable checkpoint arrays between requests. The order of
+    # reductions and the two separate centering terms match signals.design.
+    cached = getattr(model, "_cwru_arrays", None)
+    if cached is None or cached[0] is not head:
+        cached = model._cwru_arrays = (head, *(np.asarray(head[k], dtype=float)
+                                               for k in ("mean", "scale", "weights", "bias")))
+    _, mean, scale, weights, bias = cached
+    bands[:64] -= bands[:64].mean()
+    bands[64:] -= bands[64:].mean()
+    logits = ((bands - mean) / scale).reshape(1, -1) @ weights + bias
+    p = np.exp(logits - logits.max(1, keepdims=True))
+    return (p / p.sum(1, keepdims=True))[0]
 
 
 def predict(model, inputs):
@@ -20,10 +47,13 @@ def predict(model, inputs):
     if model.meta.get("profile") == "C" and "student" in head:
         from distill_v32 import predict as engine
         return {"outputs": {"value": engine(model, inputs)}}
-    paths, values = flatten(inputs, extend="signal_v5" in model.meta)
-    if paths != model.meta["paths"]:
-        raise ValueError("prediction feature schema differs from checkpoint")
-    output = model.predict(np.asarray([values], dtype=np.float64))[0]
+    if model.meta.get("profile") == "A" and head.get("relative_spectrum"):
+        output = _cwru(model, head, inputs)
+    else:
+        paths, values = flatten(inputs, extend="signal_v5" in model.meta)
+        if paths != model.meta["paths"]:
+            raise ValueError("prediction feature schema differs from checkpoint")
+        output = model.predict(np.asarray([values], dtype=np.float64))[0]
     if model.meta["task"] == "regression":
         return {"outputs": {"value": float(output)}}
     return {"outputs": [{"label": label, "score": float(score)} for label, score in zip(model.meta["classes"], output)]}

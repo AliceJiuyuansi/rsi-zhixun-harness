@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent/"variants/lora_ver23/src"))
 import baselines
 # Pair the pre-clock signals API with its original two-argument decoder.
+baselines.__path__.insert(0, str(Path(__file__).resolve().parent/"variants/lora_ver35/src/baselines"))
 baselines.__path__.insert(0, str(Path(__file__).resolve().parent/"variants/lora_ver28/src/baselines"))
 from baselines.model import Model
 from baselines.data import decode_signal, read_dataset

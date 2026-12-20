@@ -1,0 +1,9 @@
+"""Replay integrity for a saved state or an unchanged SDK mount."""
+def state_ok(rec):
+    if not rec.get("state_reused"):
+        return rec["state_saved"]
+    return (not rec["state_saved"] and rec["policy"] == "lora_ver36"
+            and rec["outcome"] == "hold" and rec["allowed"] == ["A8"]
+            and rec["selected_id"] == rec["parent_id"] and rec["reused_measurement"]
+            and rec["completed_trial_steps"] == 0 and not rec["results"]
+            and len(rec["calls"]) == 1 and rec["calls"][0]["choice"] == "A8")

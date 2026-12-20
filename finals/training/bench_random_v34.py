@@ -7,6 +7,7 @@ The three new schedules reuse the same four engines and are not new devices.
 """
 from argparse import ArgumentParser, SUPPRESS
 from concurrent.futures import ThreadPoolExecutor
+from state_check_v36 import state_ok
 import json
 import os
 from pathlib import Path
@@ -47,6 +48,9 @@ def schedule(args):
 
 def fixed(obs, initial, update):
     want = initial if obs.get("signal") == "init" else update
+    if want in ("arrival", "arrival-balance"):
+        later = "balance" if want == "arrival-balance" else "local"
+        want = "arrival" if "arrival" in obs["choices"] else later
     return want if want in obs["choices"] else "hold"
 
 
@@ -93,7 +97,7 @@ def inspect(root, job, version, stamp, actions, uri=None):
         call, = row["calls"]
         choice = row["choice"]
         check(row["policy"] == "lora_ver"+version[1:] and row["round"] == i+1
-              and row["state_saved"] and choice in row["allowed"] and len(row["results"]) <= 1
+              and state_ok(row) and choice in row["allowed"] and len(row["results"]) <= 1
               and row["parent_sha256"] == parent and row["outcome"] != "host_veto"
               and (not i or row["parent_id"] == rounds[i-1]["selected_id"]),
               "broken candidate or checkpoint chain")
@@ -200,9 +204,9 @@ if __name__ == "__main__":
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--make-baseline", action="store_true")
     source.add_argument("--reference", type=Path)
-    cli.add_argument("--candidate", choices=("v34", "v35"), default="v34")
-    cli.add_argument("--initial", choices=("scale", "health", "curve", "robust", "lifetime"), default="curve")
-    cli.add_argument("--update", choices=("carry", "local", "balance", "pace"), default="carry")
+    cli.add_argument("--candidate", choices=("v34", "v35", "v36"), default="v34")
+    cli.add_argument("--initial", choices=("flight", "scale", "health", "curve", "robust", "lifetime"), default="curve")
+    cli.add_argument("--update", choices=("arrival", "arrival-balance", "carry", "local", "balance", "pace"), default="carry")
     cli.add_argument("--group", choices=SEEDS, default="all")
     cli.add_argument("--workers", type=int, choices=range(1, 9), default=1)
     cli.add_argument("--worker", type=int, help=SUPPRESS)

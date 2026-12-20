@@ -34,7 +34,7 @@ def json_value(raw):
     return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject)
 
 
-def decode_signal(inputs):
+def decode_signal(inputs, *, ims_out=None):
     """Return the waveform or time-major flight matrix, without using IDs or labels.
 
     A: 1024 drive-end samples at 12 kHz. B: all 20480 samples at 20 kHz,
@@ -52,7 +52,9 @@ def decode_signal(inputs):
         # The two byte planes are stored separately so DEFLATE can exploit repeated high bytes.
         planes = np.frombuffer(raw, np.uint8).reshape(2, 20480)
         # Reconstruct signed samples in int16 without a strided interleave copy.
-        signal = (planes[0] + np.left_shift(planes[1], 8, dtype=np.int16)) / 1000.0
+        packed = np.left_shift(planes[1], 8, dtype=np.int16)
+        packed += planes[0]
+        signal = np.divide(packed, 1000.0, out=ims_out)
     elif inputs.keys() == {"flight_f64le", "sample_count"}:
         raw = base64.b64decode(inputs["flight_f64le"], validate=True)
         signal = np.frombuffer(raw, "<f8").reshape(512, 18)
@@ -96,6 +98,9 @@ def signal_features(inputs, signal=None):
 @lru_cache(maxsize=8)
 def _signal_schema(names):
     return tuple(json.dumps([("key", k)], ensure_ascii=False, separators=(",", ":")) for k in names)
+
+
+CW_SCHEMA = list(_signal_schema(("crest", "diff_rms", "kurtosis", "mean_abs", "peak_to_peak", "rms")))
 
 
 def flatten(inputs, *, extend=False, stats=None):
@@ -161,20 +166,45 @@ def _flight_history(raw, prior):
     yield from raw[start:].split(b"\n")
 
 
+def _vibration(path, projection, *, classes=None):
+    # SDK projections are immutable. Map the raw bytes during this call only,
+    # so large IMS splits need neither a full copy nor thousands of row copies.
+    import mmap
+    import ims_v30
+    with path.open("rb") as stream:
+        try:
+            raw = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+        except (ValueError, OSError):
+            raw = stream.read()
+            return ims_v30.read(raw, projection, classes=classes)
+        try:
+            return ims_v30.read(raw, projection, classes=classes)
+        finally:
+            try:
+                raw.close()
+            except BufferError:
+                # An invalid row's traceback still owns a view. Let it
+                # release the mapping without masking the validation error.
+                pass
+
+
 def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False, stats=None, cache=None, projection=None):
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
-    raw = path.read_bytes()
+    if (extend and task == "classification" and expected_paths == CW_SCHEMA and classes
+            and cache is None and stats is None and projection is None):
+        return _vibration(path, dict(model=None, lookup={}, full=True), classes=classes)
     if (extend and task == "regression" and (projection is not None or (cache is None and stats is None))
             and expected_paths is not None and len(expected_paths) == 8):
         import ims_v30
         if expected_paths == ims_v30.SCHEMA:
             if projection is not None:
-                return ims_v30.read(raw, projection)
+                return _vibration(path, projection)
             # Full B reads (including independent candidate validation) need all 136
             # features. Never reuse a projection or keep any row from a previous call.
-            return ims_v30.read(raw, dict(model=None, lookup={}, full=True))
+            return _vibration(path, dict(model=None, lookup={}, full=True))
+    raw = path.read_bytes()
     ids, features, targets = [], [], []
     seen = set()
     paths = expected_paths

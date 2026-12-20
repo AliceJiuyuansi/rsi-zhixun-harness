@@ -8,6 +8,7 @@ from argparse import ArgumentParser
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from state_check_v36 import state_ok
 import json
 import math
 import os
@@ -62,7 +63,7 @@ def validate_calls(calls, rounds, uri, brief=False):
         check(sha256(raw.encode()).hexdigest() == d["input_sha256"]
               and d["observation"] == json.loads(messages[-1]["content"])
               and d["raw"] == c["raw"][:600] and d["choice"] == r["choice"]
-              and r["choice"] in r["allowed"] and r["state_saved"],
+              and r["choice"] in r["allowed"] and state_ok(r),
               "sampler/SDK decision mismatch")
     return runs.pop()
 
@@ -133,8 +134,12 @@ def fold_report(folder, ref, version, stamp, uri, kind, device):
         adopted = r["model_adopted"]
         check(adopted == (r["selected_id"] != r["parent_id"]), "inconsistent adoption")
         if adopted:
-            if action in ("health", "curve", "robust", "scale"):
+            if action in ("health", "curve", "robust", "scale", "flight"):
                 check(result["engine"] == action, "different initial engine deployed")
+            if action == "arrival":
+                recovery = review["arrival"]["reason"] == "prior_recovery"
+                check(result["renewal"] == review["renew"] == ("local" if recovery else "arrival")
+                      and (not recovery or review["recovered"]), "incorrect arrival receipt")
             if action in ("local", "balance", "pace"):
                 check(result["renewal"] == review["renew"] == action, "wrong update deployed")
             check(r["selected_id"] == r["candidate_id"] and not r["fallback_reason"]
@@ -204,7 +209,9 @@ def run(args):
     version = args.version
     stamp, ref_stamp = archive(version), archive(33)
     uri = sampler(args.weights)
-    check(load(args.refab/"summary.json")["archive"] == archive(32), "need v32 d3 reference")
+    ref_ab_version = 35 if version == 36 else 32
+    check(load(args.refab/"summary.json")["archive"] == archive(ref_ab_version),
+          f"need v{ref_ab_version} reference")
     for kind in kinds:
         check((args.ref33/kind).resolve() != (out/kind).resolve() or version == 33,
               "do not write into the C reference")

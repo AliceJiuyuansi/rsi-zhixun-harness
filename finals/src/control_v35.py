@@ -22,6 +22,14 @@ def observe(parent, train, metrics):
         state["model"] = "scale"
         shift = 1000.*train["x"][mask, 18]
         state["scale"] = control_v34.rounded([shift.mean(), shift.std()])
+    if train.get("projected") and residual is not None:
+        if "independent" in parent.meta["signal_v5"]:
+            state["model"] = "flight"
+            v = train["x"][mask, 18:20]
+            state["scale"] = control_v34.rounded([v[:, 0].mean(), v[:, 1].mean()])
+        gaps = np.diff(np.sort(train["y"][mask]))
+        if len(gaps) >= 2:
+            state["cadence"] = control_v34.rounded([gaps.mean(), gaps.std()/max(1., gaps.mean())])
     return fleet, state, check
 
 
@@ -44,6 +52,8 @@ def compact(obs, named, choices):
                     err=quant([a[2], a[10], *c["error"], a[13]]),
                     gas=quant(c["gas"]+[a[4], a[5], a[8], a[9]]),
                     val=quant(c["check"]))
+        if "arrival" in choices and "cadence" in c:
+            body["gaps"] = quant(c["cadence"])
         if "cold_rmse" in c:
             body["cold"] = quant(c["cold_rmse"]+c["cold_bias"]+c.get("scale", []))
         if "shift" in c:

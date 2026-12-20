@@ -1,6 +1,7 @@
 """Run a complete C replay under an additional synthetic maintenance brief."""
 import argparse
 import json
+from state_check_v36 import state_ok
 import math
 import os
 from pathlib import Path
@@ -46,7 +47,7 @@ def run(args):
     for r, c in zip(rounds, calls, strict=True):
         assert r["calls"][0]["observation"] == json.loads(c["messages"][-1]["content"])
         assert r["calls"][0]["raw"] == c["raw"] and len(r["results"]) <= 1
-        assert r["state_saved"] and r["choice"] in r["allowed"]
+        assert state_ok(r) and r["choice"] in r["allowed"]
         if r["fallback_reason"]:
             assert not r["model_adopted"] and not r["active_decision"]
     stages = [s["rmse"] for s in scores]
@@ -64,7 +65,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     for key in ["data", "output", "weights", "tokenizer", "python"]:
         cli.add_argument(key, type=Path)
-    cli.add_argument("version", choices=["v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35"])
+    cli.add_argument("version", choices=["v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36"])
     context = cli.add_mutually_exclusive_group()
     context.add_argument("--native", action="store_true", help="use unmodified ZIP messages")
     context.add_argument("--neutral", action="store_true")

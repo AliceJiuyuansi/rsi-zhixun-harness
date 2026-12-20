@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver36
+
+[复现](trio_v36.md) · [模型报告](../records/lora_ver36.md) · [微调记录](../records/lv36-abc-flight-r16-e2-s3617.md)
+
+先比较 lifetime、scale、独立寿命与有界融合，再在相同起点下比较首次更新和后续策略。固定动作的前向 RMSE 与抽查的模型动作分别记录。
+
 ## lora_ver35
 
 [实验复现](trio_v35.md) · [模型报告](../records/lora_ver35.md) · [所选权重训练](../records/lv35-abc-regime-r16-e2-s3529.md)

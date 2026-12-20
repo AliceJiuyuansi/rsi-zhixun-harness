@@ -8,20 +8,14 @@ import tempfile
 import math
 import time
 
-from baselines.model import Model, checkpoint_digest
-from baselines.predict import predict as infer
 import decision as d
-from baselines.data import json_value, sha256, MAX_BYTES
-import signals
-import drift
-import adaptation
-import forward_gate
 import selector as sel
-import numpy as np
+from idle_v36 import receipt as repeat_receipt
 
 
 @lru_cache(maxsize=2)
 def load(path):
+    from baselines.model import Model
     return Model.load(path)
 
 
@@ -35,6 +29,7 @@ def _artifact(directory, name):
 
 
 def predict(sample, model_dir):
+    from baselines.predict import predict as infer
     root = Path(model_dir).absolute()
     paths = (sample.context or {}).get("artifact", {}).get("checkpoint_paths")
     if not paths:
@@ -55,17 +50,24 @@ MODE = "signal"
 
 class Session:
     def __init__(self, rnd, root):
-        self.started = time.monotonic()
+        self.started, self.cpu = time.monotonic(), time.process_time()
+        self.timing = {}
         self.deadline = self.started + (rnd.wall_seconds if rnd.wall_seconds is not None else math.inf)
         self.rnd = rnd
         self.root = root
         self.history = rnd.history()
-        self.state, self.recent = d.remember(rnd, root, self.history)
         (name,) = [p for p in rnd.parent.descriptor["checkpoint_paths"] if p.endswith(".npz")]
         path = rnd.parent.path(name)
-        self.parent = Model.load(path)
-        self.checkpoint = checkpoint_digest(path)
-        self.meta = self.parent.meta
+        self.repeat = repeat_receipt(rnd, Path(path), d.VERSION)
+        if self.repeat:
+            self.meta = self.repeat["repeat"]
+            self.checkpoint = self.repeat["checkpoint"]
+        else:
+            from baselines.model import Model, checkpoint_digest
+            self.state, self.recent = d.remember(rnd, root, self.history)
+            self.parent = Model.load(path)
+            self.checkpoint = checkpoint_digest(path)
+            self.meta = self.parent.meta
         self.metric = rnd.task.get("metric")
         self.sign = 1 if rnd.task.get("metric_direction") == "higher" else -1
         self.calls, self.results = [], {}
@@ -87,6 +89,12 @@ class Session:
 
         self.report["gain_vs_baseline"] = None
 
+    def mark(self, name):
+        wall, cpu = time.monotonic(), time.process_time()
+        last_wall, last_cpu = getattr(self, "_tick", (self.started, self.cpu))
+        self.timing[name] = [round(wall-last_wall, 6), round(cpu-last_cpu, 6)]
+        self._tick = wall, cpu
+
     def near_deadline(self):
         return time.monotonic() + 2.0 >= self.deadline
 
@@ -94,6 +102,7 @@ class Session:
         if self.meta["profile"] == "A":
             from a_fast import splits
             return splits(self.parent, data, self.state)
+        import drift
         self.transfer_data = drift.splits(self.parent, data, self.state)
         return self.transfer_data
 
@@ -108,7 +117,13 @@ class Session:
             raise ValueError(f"task contract mismatch for {self.rnd.dataset_key}")
         data = self.rnd.data
         train = val = None
-        cached = self.cached_measurement(data)
+        self.mark("open")
+        if not self.repeat:
+            import numpy as np
+            import signals
+            import drift
+            from baselines.model import checkpoint_digest
+        cached = self.repeat or self.cached_measurement(data)
         if not cached and self.meta["profile"] == "A":
             from a_fast import extend_ceiling
             cached = extend_ceiling(self.parent, data, self.state, self.checkpoint)
@@ -125,14 +140,18 @@ class Session:
             parent_score = signals.measure(self.parent, val)
             val_n = len(val["y"])
         self.before = parent_score[self.metric]
-        if self.meta["profile"] == "A":
+        if self.repeat:
+            opts, obs = {"A8": None}, dict(task=self.meta["profile"], round=self.rnd.round_index)
+            if self.meta["profile"] != "A":
+                self.report.update(new_train=0, new_validation=0)
+        elif self.meta["profile"] == "A":
             opts, obs = signals.menu(self.meta, self.report["train_sha256"], parent_score,
                                      self.recent, self.rnd.round_index)
         else:
             added = cached.get("new_train", 0) if cached else int(train["new"].sum())
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
-                                   self.recent, self.rnd.round_index, added, control=35)
+                                   self.recent, self.rnd.round_index, added, control=36)
             if self.meta["profile"] == "C" and any(opts.values()):
                 if train is not None:
                     import control_v35
@@ -182,11 +201,13 @@ class Session:
         obs = sel.small(dict(obs, lean=True, compact=True, word=True, route=True, robust=True))
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
+        self.mark("measure")
         choice, why = sel.choose(self.rnd, obs, self.calls)
+        self.mark("model")
         self.report.update(
             before=self.before,
             choice=choice,
-            baseline=signals.PLANS[self.meta["profile"]]["A0"],
+            baseline=self.meta["baseline"] if self.repeat else signals.PLANS[self.meta["profile"]]["A0"],
             fallback_reason=why,
             gain_vs_fixed=None,
             gain_vs_rule=None,
@@ -268,7 +289,9 @@ class Session:
                                   profiles=len(h["profiles"]), split_types=bool(h.get("types")),
                                   lifetime=bool(h["spec"].get("lifetime")),
                                   transient=h.get("carry"), student=bool(h.get("student")),
-                                  engine="scale" if "scale" in h else h["spec"].get("engine"), renewal=h.get("renew_method"),
+                                  engine=("flight" if "independent" in h else
+                                          "scale" if "scale" in h else h["spec"].get("engine")),
+                                  renewal=h.get("renew_method"),
                                   steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
             self.results[key] = result
@@ -307,6 +330,7 @@ class Session:
 
     def cached_measurement(self, data):
         # A successful measurement belongs to this exact checkpoint and both public files.
+        from baselines.data import json_value, MAX_BYTES
         path = self.state / "measured.json"
         if not path.is_file() or path.stat().st_size > 8192:
             return None
@@ -377,6 +401,7 @@ class Session:
         )
         if (self.root / key / "checkpoint.npz").stat().st_size > limit:
             return self.finish("budget_hold", "候选超出上传预算，保留父模型")
+        self.mark("compute")
         submitted = self.rnd.submit_candidate(
             self.root / key,
             checkpoint_paths=["checkpoint.npz"],
@@ -394,6 +419,7 @@ class Session:
                 selected_by="validation_gate",
             ),
         )
+        self.mark("host")
         self.report["candidate_id"] = submitted["artifact_id"]
         summary = submitted.get("summary")
         if summary is None:
@@ -438,7 +464,27 @@ class Session:
         if key != "P":
             change = f"采用 {key} {d.encode(self.results[key]['spec'])}"
         selected = self.results.get(key, {})
+        if self.repeat:
+            self.report.update(state_reused=True, state_saved=False, projection_bytes=self.repeat["projection_bytes"])
+        else:
+            self.persist(key, outcome, selected)
+        self.mark("finish_setup")
+        self.report.update(phase_wall_cpu=self.timing, cpu_seconds=time.process_time()-self.cpu,
+                           elapsed_before_finish=time.monotonic()-self.started)
+        self.rnd.finish(
+            selected_artifact_id=self.selected_id,
+            reason=reason,
+            hypothesis=self.hypothesis,
+            change_summary=change,
+            configuration=self.report,
+            seed=self.meta["seed"],
+            history_ids=[h["id"] for h in self.history],
+            model_call_ids=list(self.rnd.call_ids),
+        )
+
+    def persist(self, key, outcome, selected):
         if hasattr(self, "transfer_data") and not self.near_deadline():
+            import drift
             drift.save_projection(self.child if key != "P" else self.parent, self.transfer_data)
         receipt = dict(policy=d.VERSION, new_train=self.report.get("new_train", 0), checkpoint=selected.get("sha256", self.checkpoint),
                        train=self.report["train_sha256"], val=self.report["validation_sha256"],
@@ -449,20 +495,19 @@ class Session:
             receipt["evidence"] = self.evidence
         receipt["sizes"] = dict(train=Path(self.rnd.data.train_path).stat().st_size,
                                 val=Path(self.rnd.data.validation_path).stat().st_size)
-        (self.state / "measured.json").write_text(d.encode(receipt), encoding="utf-8")
+        meta = (self.parent if key == "P" else self.child).meta
+        trained = meta.get("signal_v5", {}).get("train")
+        if (receipt.get("voluntary_hold") or (receipt["metrics"]["macro_f1"] == 1.
+                if meta["profile"] == "A" else trained == receipt["train"])):
+            receipt["repeat"] = dict(profile=meta["profile"], task=meta["task"], metric=self.metric,
+                                     seed=meta["seed"], parent=self.selected_id, trained_on=trained,
+                                     baseline=self.report["baseline"])
         self.report["projection_bytes"] = sum(f.stat().st_size for f in self.state.glob("*-projection.npz"))
+        receipt["projection_bytes"] = self.report["projection_bytes"]
+        (self.state / "measured.json").write_text(d.encode(receipt), encoding="utf-8")
+        self.mark("prepare_state")
         self.report["state_saved"] = not self.near_deadline() and d.save(
             self.rnd, self.state, self.recent, self.report
-        )
-        self.rnd.finish(
-            selected_artifact_id=self.selected_id,
-            reason=reason,
-            hypothesis=self.hypothesis,
-            change_summary=change,
-            configuration=self.report,
-            seed=self.meta["seed"],
-            history_ids=[h["id"] for h in self.history],
-            model_call_ids=list(self.rnd.call_ids),
         )
 
 
