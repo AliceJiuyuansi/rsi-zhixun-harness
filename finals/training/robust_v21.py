@@ -72,7 +72,18 @@ def inner_split(units, held, seed):
     return fit, audit
 
 
-def replay(data, folder, action, seed):
+def pair_metadata(draw, action, tail, version):
+    # Historic digests included the cold action. Reproduce them exactly for
+    # the same draw to support pairing against cached A5 and A7 baselines.
+    def key(label):
+        return sha256(json.dumps([*draw, label, *tail], sort_keys=True).encode()).hexdigest()
+    result = {"pair": key(action)}
+    if version == "lora_ver29":
+        result["pair_as"] = {a: key(a) for a in ("A5", "A7", "A3", "A4")}
+    return result
+
+
+def replay(data, folder, action, seed, version=None):
     import drift
     import signals
     from baselines.data import read_dataset
@@ -112,9 +123,9 @@ def replay(data, folder, action, seed):
         initial_hash = sha256(fit_bytes)
         for case in CASES:
             rows, source, offsets = plan(units, held, case, seed)
-            identity = [original["sha256"], train["sha256"], val["sha256"], cfg,
-                        held, case, seed, rows.tolist(), offsets.tolist(), action, "A7"]
-            pair = sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+            draw = [original["sha256"], train["sha256"], val["sha256"], cfg,
+                    held, case, seed, rows.tolist(), offsets.tolist()]
+            metadata = pair_metadata(draw, action, ["A7"], version)
             active = first if accepted else base
             # A rejected cold fit retains the starting MLP for all five stages.
             # Do not force an update on a model without a projection anchor.
@@ -138,7 +149,7 @@ def replay(data, folder, action, seed):
                 tx, ty = np.vstack((tx, projected[~mask])), np.r_[ty, y[added]]
                 vx, vy = np.vstack((vx, projected[mask])), np.r_[vy, y[fresh]]
                 digest.update(b"".join(raw[i] for i in added))
-                backlog = active.meta["signal_v5"].get("transfer") in (25, 26, 27, 28)
+                backlog = active.meta["signal_v5"].get("transfer") in (25, 26, 27, 28, 29)
                 start = consumed if backlog else len(ty)-len(added)
                 update = TrainingSplit(x=tx, y=ty, projected=True, sha256=digest.hexdigest(),
                                        new=np.arange(len(ty)) >= start)
@@ -161,7 +172,7 @@ def replay(data, folder, action, seed):
             stage_units = source.reshape(5, 5)
             device_mse = {str(i): [float(np.mean(e[ids == i]**2))
                                    for e, ids in zip(err, stage_units)] for i in held}
-            yield dict(pair=pair, group="single" if len(held) == 1 else "mixed",
+            yield dict(**metadata, group="single" if len(held) == 1 else "mixed",
                        held=held, fold="+".join(map(str, held)), schedule=case, seed=seed,
                        action=action, update="A7", count=len(rows), init_accepted=accepted,
                        initial_rmse=[parent["rmse"], trial["rmse"]], device_mse=device_mse,
@@ -183,13 +194,26 @@ def summarize(rows):
                 omit_device=[float(np.sqrt(per_engine(i).mean())) for i in range(4)])
 
 
+def pair_key(row, reference):
+    if row["action"] == reference:
+        return row["pair"]
+    alternatives = row.get("pair_as", {})
+    if alternatives.get(row["action"]) != row["pair"] or reference not in alternatives:
+        raise ValueError("missing cross-action draw digest")
+    return alternatives[reference]
+
+
 def compare(paths):
     output = []
     expected = {(held, case) for held in FOLDS for case in CASES}
     pairs = None
     for path in paths:
         rows = [json.loads(line) for line in path.read_text().splitlines()]
-        identities = {(tuple(r["held"]), r["schedule"]): r["pair"] for r in rows}
+        if not rows:
+            raise ValueError("empty schedule file")
+        if pairs is None:
+            reference = rows[0]["action"]
+        identities = {(tuple(r["held"]), r["schedule"]): pair_key(r, reference) for r in rows}
         if (len(rows) != len(expected) or identities.keys() != expected
                 or pairs is not None and pairs != identities
                 or len({(r["version"], r["sha256"], r["action"]) for r in rows}) != 1):
@@ -207,9 +231,9 @@ def compare(paths):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path, nargs="?")
-    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28"], nargs="?")
+    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29"], nargs="?")
     cli.add_argument("--root", type=Path, default=ROOT, help="finals directory containing SHA256SUMS and dist/")
-    cli.add_argument("--action", choices=["A7", "A5"], default="A7")
+    cli.add_argument("--action", choices=["A7", "A5", "A3", "A4"], default="A7")
     cli.add_argument("--blocks", action="store_true", help="12 random contiguous support intervals per fold")
     cli.add_argument("--without-scale", action="store_true",
                      help="offline ver23 ablation only, bypass the temporary readout")
@@ -223,6 +247,8 @@ def main():
         return compare(args.compare)
     if not args.data or not args.version:
         cli.error("provide data and version or --compare OLD NEW")
+    if args.action in ("A3", "A4") and args.version != "lora_ver29":
+        cli.error("pulse and range require lora_ver29")
     archive = args.root/"dist"/(args.version+".zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (args.root/"SHA256SUMS").read_text().splitlines():
@@ -236,7 +262,7 @@ def main():
                 cli.error("only ver23 has the optional scale")
             import cohort
             cohort.fit_scale = lambda *args: None
-        for result in replay(args.data, Path(tmp), args.action, args.seed):
+        for result in replay(args.data, Path(tmp), args.action, args.seed, args.version):
             result["without_scale"] = args.without_scale
             print(json.dumps(dict(result, version=args.version, sha256=digest), allow_nan=False))
 

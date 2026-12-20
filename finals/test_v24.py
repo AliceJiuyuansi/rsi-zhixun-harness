@@ -83,11 +83,11 @@ class DeviceClock(TestCase):
         raw = np.tile([1., .6, 60., 480., 550., 900., 1100., 980., 1., 8., 1.,
                        12., 90., 100., 15., 2000., 8100., 1.], (512, 1))
         features = signals.features(raw, stats)
-        self.assertEqual(features.shape, (68,))
+        self.assertEqual(features.shape, (202,))
         self.assertEqual(features[-1], 1.)
         self.assertEqual(stats["xy"].shape, (55, 12))
         raw[:, 11] = 6.
-        self.x[:, 18:] = signals.features(raw, None)
+        self.x = np.column_stack((self.x[:, :18], np.tile(signals.features(raw, None), (len(self.x), 1))))
         self.assertFalse(self.x[:, -1].any())
         child = drift.fit(self.cold, self.release, self.spec)
         np.testing.assert_allclose(child.predict(self.x), self.start.predict(self.x[:, :18]))

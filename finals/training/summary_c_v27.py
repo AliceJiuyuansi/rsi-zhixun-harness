@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-from robust_v21 import ROOT, summarize
+from robust_v21 import ROOT, pair_key, summarize
 
 
 def rows(path):
@@ -30,7 +30,7 @@ def paired_diagnostics(left, right):
                 changed_after_s1=int(change[:, 1:].any(axis=1).sum()))
 
 
-def report(folder, seeds, versions=(26, 27)):
+def report(folder, seeds, versions=(26, 27), comparisons=("A5:A5", "A7:A7")):
     def read(name):
         return json.loads((folder/name).read_text())
 
@@ -40,7 +40,13 @@ def report(folder, seeds, versions=(26, 27)):
         raise ValueError("provide two distinct versions")
     hashes = {i: sha256((ROOT/f"dist/lora_ver{i}.zip").read_bytes()).hexdigest() for i in versions}
     actions = {}
-    for action in ("A5", "A7"):
+    for comparison in comparisons:
+        reference, action = comparison.split(":")
+        choices = dict(zip(versions, (reference, action), strict=True))
+        if action in actions or any(a not in ("A5", "A7", "A3", "A4") for a in choices.values()):
+            raise ValueError("use valid actions with distinct target keys")
+        if any(a in ("A3", "A4") and v != 29 for v, a in choices.items()):
+            raise ValueError("pulse and range require v29")
         sdk, cpu, size = {}, {i: [] for i in versions}, {i: [] for i in versions}
         for window in ("sparse", "early", "middle", "late"):
             name = f"{action}-{window}"
@@ -48,7 +54,7 @@ def report(folder, seeds, versions=(26, 27)):
             sdk[window] = {}
             for v in versions:
                 rec = scores[f"v{v}"]
-                assert rec["action"] == action and rec["update"] == "A7"
+                assert rec["action"] == choices[v] and rec["update"] == "A7"
                 for i in range(4):
                     fold = folder/name/f"v{v}-{i}"
                     assert (fold/"zip.sha256").read_text().strip() == hashes[v]
@@ -61,12 +67,12 @@ def report(folder, seeds, versions=(26, 27)):
         for v in versions:
             obs = []
             for seed in seeds:
-                items = rows(folder/f"{action}-{seed}-{v}.jsonl")
+                items = rows(folder/f"{choices[v]}-{seed}-{v}.jsonl")
                 assert len(items) == 120
                 assert all(r["version"] == f"lora_ver{v}" and r["sha256"] == hashes[v] and
-                           r["action"] == action and r["seed"] == seed for r in items)
+                           r["action"] == choices[v] and r["seed"] == seed for r in items)
                 obs.extend(items)
-            pairs = [r["pair"] for r in obs]
+            pairs = [pair_key(r, reference) for r in obs]
             assert len(pairs) == len(set(pairs))
             if v == versions[0]:
                 ref, prior = pairs, obs
@@ -78,14 +84,14 @@ def report(folder, seeds, versions=(26, 27)):
                     for g in ("single", "mixed")}
         validation = {}
         for v in versions:
-            q = read(f"full-{v}-{action}.json")
-            assert q["sha256"] == hashes[v] and q["action"] == action
+            q = read(f"full-{v}-{choices[v]}.json")
+            assert q["sha256"] == hashes[v] and q["action"] == choices[v]
             (r,) = q["results"]
             assert r["excluded"] is None and r["accepted"]
             validation[v] = r
         for field in ("train", "validation"):
             assert validation[versions[0]][field] == validation[versions[1]][field]
-        actions[action] = dict(sdk=sdk, blocks=stress, validation=validation, paired=outcomes,
+        actions[action] = dict(choices=choices, sdk=sdk, blocks=stress, validation=validation, paired=outcomes,
                                cpu_per_trace={k: float(np.mean(t)) for k, t in cpu.items()},
                                cumulative_state_bytes={k: float(np.mean(t)) for k, t in size.items()})
     return dict(seeds=seeds, archives=hashes, actions=actions)
@@ -94,7 +100,9 @@ def report(folder, seeds, versions=(26, 27)):
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
-    cli.add_argument("--versions", type=int, choices=(26, 27, 28), nargs=2, default=(26, 27))
+    cli.add_argument("--versions", type=int, choices=(26, 27, 28, 29), nargs=2, default=(26, 27))
+    cli.add_argument("--pairs", nargs="+", default=["A5:A5", "A7:A7"],
+                     help="REF:NEW cold choices, e.g. A5:A3 A7:A4. Name SDK folders by NEW action.")
     cli.add_argument("--seeds", type=int, nargs="+", default=[62361, 62362, 270331, 270332])
     args = cli.parse_args()
-    print(json.dumps(report(args.folder, args.seeds, args.versions), allow_nan=False, indent=2))
+    print(json.dumps(report(args.folder, args.seeds, args.versions, args.pairs), allow_nan=False, indent=2))

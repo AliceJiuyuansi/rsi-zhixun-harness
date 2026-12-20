@@ -22,12 +22,12 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from robust_v21 import FOLDS, ROOT, inner_split
+from robust_v21 import FOLDS, ROOT, inner_split, pair_key, pair_metadata
 
 KEYS = ("version", "sha256", "action", "seed", "sigma")
 BANDS = ("0-20", "20-40", "40-60", "60-100", "all")
 SIGMA = 1.e-4  # Relative sensor perturbation for sensitivity analysis only.
-VERSIONS = ("lora_ver19", "lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28")
+VERSIONS = ("lora_ver19", "lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29")
 
 
 def perturb(inputs, rng):
@@ -99,7 +99,7 @@ def by_age(pred, y):
     return out
 
 
-def run(data, tmp, action, seed):
+def run(data, tmp, action, seed, version=None):
     raw = (data/"C/public/train.jsonl").read_bytes()
     rows = raw.splitlines(keepends=True)
     # Use targets only to delimit complete units and score held predictions.
@@ -125,10 +125,10 @@ def run(data, tmp, action, seed):
         pred = evaluate(folder, [json.loads(rows[i])["inputs"] for i in test], [seed, 22, *held])
         parts = np.split(pred, np.cumsum([len(units[i]) for i in held])[:-1])
         devices = {str(i): by_age(p, y[units[i]]) for i, p in zip(held, parts, strict=True)}
-        signature = [sha256(raw).hexdigest(), sha256(training).hexdigest(), sha256(validation).hexdigest(),
-                     cfg, held, seed, action, SIGMA, BANDS]
-        pair = sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
-        yield dict(held=held, seed=seed, action=action, pair=pair, sigma=SIGMA,
+        draw = [sha256(raw).hexdigest(), sha256(training).hexdigest(), sha256(validation).hexdigest(),
+                cfg, held, seed]
+        pairing = pair_metadata(draw, action, [SIGMA, BANDS], version)
+        yield dict(held=held, seed=seed, action=action, sigma=SIGMA, **pairing,
                    **receipt, devices=devices)
 
 
@@ -161,7 +161,9 @@ def compare(root, paths):
         for r in rows:
             if tuple(r[k] for k in KEYS) != identity:
                 raise ValueError("mixed experiment metadata")
-        signatures = [r["pair"] for r in rows]
+        if pairs is None:
+            reference = action
+        signatures = [pair_key(r, reference) for r in rows]
         if pairs is not None and pairs != signatures:
             raise ValueError("unpaired data, actions or seeds")
         pairs = signatures
@@ -180,7 +182,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path, nargs="?")
     parser.add_argument("version", choices=VERSIONS, nargs="?")
-    parser.add_argument("--action", choices=("A5", "A7"), default="A5")
+    parser.add_argument("--action", choices=("A5", "A7", "A3", "A4"), default="A5")
     parser.add_argument("--seed", type=int, default=271822)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--compare", type=Path, nargs=2, metavar=("OLD", "NEW"))
@@ -189,6 +191,8 @@ def main():
         return compare(args.root, args.compare)
     if not args.data or not args.version:
         parser.error("provide data and one version, or --compare OLD NEW")
+    if args.action in ("A3", "A4") and args.version != "lora_ver29":
+        parser.error("pulse and range require lora_ver29")
     path = args.root/"dist"/(args.version+".zip")
     digest = sha256(path.read_bytes()).hexdigest()
     verify(args.root, args.version, digest)
@@ -197,7 +201,7 @@ def main():
         with ZipFile(path) as z:
             z.extractall(folder)
         sys.path.insert(0, str(folder/"src"))
-        for row in run(args.data, folder, args.action, args.seed):
+        for row in run(args.data, folder, args.action, args.seed, args.version):
             print(json.dumps(dict(row, version=args.version, sha256=digest), allow_nan=False), flush=True)
 
 

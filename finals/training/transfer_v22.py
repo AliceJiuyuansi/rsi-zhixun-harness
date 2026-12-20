@@ -52,10 +52,12 @@ def run(data, tmp, action, full_only=False):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("version", choices=("lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28"))
-    cli.add_argument("--action", choices=("A5", "A7"), default="A5")
+    cli.add_argument("version", choices=("lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29"))
+    cli.add_argument("--action", choices=("A5", "A7", "A3", "A4"), default="A5")
     cli.add_argument("--full-only", action="store_true", help="all source devices, report cold windows")
     args = cli.parse_args()
+    if args.action in ("A3", "A4") and args.version != "lora_ver29":
+        cli.error("pulse and range require lora_ver29")
     archive = ROOT/"dist"/(args.version+".zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     verify(ROOT, args.version, digest)

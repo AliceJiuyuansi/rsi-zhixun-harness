@@ -1,4 +1,4 @@
-"""Audit the shared v25 sampler on A and B with the unmodified ZIP prompts."""
+"""Audit the shared sampler on A and B with the unmodified ZIP prompts."""
 from argparse import ArgumentParser
 from hashlib import sha256
 import json
@@ -17,9 +17,10 @@ def main():
     for key in ("data", "output", "weights", "tokenizer", "python"):
         cli.add_argument(key, type=Path)
     cli.add_argument("--execute", action="store_true", required=True, help="20 paid sampler calls")
+    cli.add_argument("--version", type=int, choices=(25, 28, 29), default=25)
     args = cli.parse_args()
-    args.version, args.policy = "v25", "live"
-    archive = ROOT/"dist/lora_ver25.zip"
+    archive = ROOT/"dist"/f"lora_ver{args.version}.zip"
+    args.version, args.policy = f"v{args.version}", "live"
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines():
         raise ValueError("unverified archive")

@@ -95,7 +95,7 @@ class Promotion(TestCase):
 
     def test_no_transient_inputs_to_clock_or_region(self):
         h = self.child.meta["signal_v5"]
-        self.assertEqual(h["transfer"], 28)
+        self.assertEqual(h["transfer"], 29)
         for limited in (False, True):
             mature = dict(h, limit_only=limited)
             with patch.object(cold_v28, "components", side_effect=AssertionError):

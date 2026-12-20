@@ -4,13 +4,15 @@ import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
 
-WIDTH = {"A": 96, "B": 128, "C": 68}
+WIDTH = {"A": 96, "B": 128, "C": 202}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
     "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
     "B": {"A0": {"penalty": .080, "cap": .75}, "A2": {"penalty": .075, "cap": .45}},
     "C": {"A0": {"method": "offset"}, "A7": {"family": "typed", "risk": "adaptive"},
-          "A5": {"family": "typed", "risk": "pooled"}},
+          "A5": {"family": "typed", "risk": "pooled"},
+          "A3": {"family": "typed", "risk": "pooled", "sensor": "pulse"},
+          "A4": {"family": "typed", "risk": "adaptive", "sensor": "range"}},
 }
 METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "气路磨损与设备寿命反演"}
 

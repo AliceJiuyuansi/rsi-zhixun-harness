@@ -1,10 +1,10 @@
 ﻿# 智训引擎 · 工业制造场景下的模型训练与超参数优化
 
-## 现场赛 · 2026-12-19
+## 现场赛 · 2026-12-20
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver28**。C 对陌生工况下可能偏高的早期剩余寿命做有界下调，把冷启动修正与长期更新分开验收。A、B 和 LoRA 权重不变。见[对照实验](finals/records/lora_ver28.md)和[沿用的微调记录](finals/records/lv25-abc-types-r16-e5-s2525.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver29**。C 从飞行爬升和下降过程估计健康状态，独立验收短期预测和长期退化模型。A、B 的训练和预测逻辑保持原样。见[对照实验](finals/records/lora_ver29.md)和[新 LoRA 训练记录](finals/records/lv29-abc-bridge-r16-e5-s2929.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

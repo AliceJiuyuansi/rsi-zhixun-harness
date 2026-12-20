@@ -1,5 +1,141 @@
 # 训练和实验记录
 
+## lora_ver29
+
+[实验报告](../records/lora_ver29.md)汇总模型表现。三份训练记录分别对应[初次训练](../records/lv29-abc-pulse-r16-e5-s2929.md)、[重采样训练](../records/lv29-abc-joint-r16-e4-s3929.md)和[强化重试样本的训练](../records/lv29-abc-retry-r16-e5-s2929.md)。以下命令从仓库根目录开始，使用 Python 3.11、NumPy 1.26.4 和官方 SDK 1.0.10。DATA 指向解压后的 v4 数据目录，CHECKPOINTS 指向从零训练的三个起点检查点目录，LOG 是新的私有输出目录。使用绝对路径。历史测试脚本分别在独立进程中运行。
+
+```bash
+set -eu
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+cd finals
+python package.py all
+(cd dist && sha256sum -c ../SHA256SUMS)
+python check_inputs.py "$DATA" "$CHECKPOINTS"
+for f in test_*.py; do
+  case "$f" in
+    test_v5.py) python "$f" "$DATA" "$CHECKPOINTS" ;;
+    test_v6.py) python "$f" "$DATA" ;;
+    *) python "$f" ;;
+  esac
+done
+python training/health_oracle_v29.py "$DATA" > "$LOG/health.json"
+python training/starter_oracle_v26.py "$DATA" --versions lora_ver28 lora_ver29 --actions A4 A3 > "$LOG/oracle.json"
+python training/stress_c_v27.py "$DATA" --versions 28 29 --actions A4 A3 > "$LOG/stress.json"
+python training/stress_c_v27.py "$DATA" --versions 28 29 --actions A4 A3 --coherent > "$LOG/coherent.json"
+python training/bench_a25.py "$DATA" --versions lora_ver28 lora_ver29 --include-b --repeats 1 > "$LOG/bench.json"
+```
+
+固定动作的配对回放不调用在线服务。ver28 的原生采样四折均为 typed 后联合更新，主对照用 A7 对 A3。另跑 A7 对 A4。消融对照用 A5 对 A3，可在新的输出目录将旧动作换成 A5。压力测试同时比较两组，两个槽位分别对应旧版 A7 和 A5。以下继续在 finals 目录运行。
+
+```bash
+seeds="62361 62362 270331 270332 281001 281002 281003 281004"
+fresh="290171 290172 290173 290174"
+for a in A3 A4; do
+  subset="$seeds"
+  if [ "$a" = A3 ]; then subset="$seeds $fresh"; fi
+  for mode in sparse early middle late; do
+    python training/replay_c_v23.py "$DATA" "$LOG/$a-$mode" "$mode" --versions v28 v29 --actions A7 "$a"
+  done
+  for v in 28 29; do
+    act=A7
+    if [ "$v" = 29 ]; then act="$a"; fi
+    if [ "$a" = A4 ] && [ "$v" = 28 ]; then continue; fi
+    python training/transfer_v22.py "$DATA" "lora_ver$v" --action "$act" --full-only > "$LOG/full-$v-$act.json"
+    for seed in $subset; do
+      python training/robust_v21.py "$DATA" "lora_ver$v" --action "$act" --blocks --seed "$seed" > "$LOG/$act-$seed-$v.jsonl"
+    done
+  done
+  for seed in $subset; do
+    python training/robust_v21.py --blocks --compare "$LOG/A7-$seed-28.jsonl" "$LOG/$a-$seed-29.jsonl" > "$LOG/$a-$seed-pair.json"
+  done
+done
+python training/summary_c_v27.py "$LOG" --versions 28 29 --pairs A7:A3 A7:A4 --seeds $seeds > "$LOG/primary.json"
+python training/summary_c_v27.py "$LOG" --versions 28 29 --pairs A7:A3 --seeds $fresh > "$LOG/fresh.json"
+```
+
+基准版本的真实采样另用 ver28 当时登记的 ver25 权重。以下会调用 PyTRiO，V28_WEIGHTS 为对应的私有 weights.json，PT 和 TOK 的定义见下方。
+
+```bash
+for i in 0 1 2 3; do
+  python training/brief_sdk_v21.py "$DATA" "$LOG/native28/v28-$i" "$V28_WEIGHTS" "$TOK" "$PT" v28 --device "$i" --native --execute
+done
+python training/audit_folds_v22.py "$LOG/native28" "$V28_WEIGHTS" --versions 28 > "$LOG/native28.json"
+```
+
+LoRA 监督仅来自公开训练数据。V25_PANEL 为按[第 25 版流程](#lora_ver25)产生的私有 panel 目录，仅取 A、B 标签。先做 Oracle，再用 [trio_panel_v29.py](../training/trio_panel_v29.py) 生成监督。使用绝对路径，LOG 应位于仓库之外，当前工作目录为 finals。
+
+[最终模型训练](../records/lv29-abc-bridge-r16-e5-s2929.md)使用发布 ZIP 重新生成监督，单独执行以下步骤即可复现最终训练数据。[重采样](../training/trio_resample_v29.py)保留有实测收益的联合更新与优势明显的其他动作。B 原有的 12 条训练重试样本各重复一次，保持类别比例。以下命令使用前文生成的 `$LOG/health.json`。
+
+```bash
+python training/trio_panel_v29.py "$DATA" "$V25_PANEL" "$LOG/d5/initial" --seed 2929
+python training/trio_resample_v29.py "$LOG/d5/initial" "$LOG/d5/panel" --repeat-b-retries
+python training/trio_probe_v29.py "$DATA" "$LOG/d5/panel" "$LOG/d5/dry-full"
+```
+
+另有三组使用原型 ZIP 的训练对照。复现这些对照时，在单独目录重建同一原型的源码和 ZIP。初次训练使用完整监督，第二组只筛选 C 增量训练样本，第三组再对 B 的 12 条训练重试样本各重复一次。各组均保留诊断提示。
+
+```bash
+python training/rebuild_probe_v29.py "$LOG/control"
+(
+  cd "$LOG/control/finals"
+  python package.py lora_ver28
+  python training/health_oracle_v29.py "$DATA" > "$LOG/control/health.json"
+  python training/trio_panel_v29.py "$DATA" "$V25_PANEL" "$LOG/d4/panel" --seed 2929
+  python training/trio_probe_v29.py "$DATA" "$LOG/d4/panel" "$LOG/d4/dry-full"
+  python training/trio_resample_v29.py "$LOG/d4/panel" "$LOG/d4b/panel"
+  python training/trio_resample_v29.py "$LOG/d4/panel" "$LOG/d4c/panel" --repeat-b-retries
+)
+```
+
+以下命令会产生 PyTRiO 费用。PT 为已配置 PyTRiO 的解释器，TOK 为对应 Qwen3.5-4B 的分词器目录，AB_REFERENCE 为包含 private.json 的 ver25 A、B 真实采样对照目录。训练环境使用 Python 3.12、PyTRiO 0.2.10、tokenizers 0.23.3 和 Jinja2 3.1.6。权重路径、原始提示与回执均留在私有目录。FINAL_NAME 为最终模型的未用训练名称，FIRST_NAME、SECOND_NAME 和 THIRD_NAME 分别对应原型对照的三个独立名称。下面的函数在子进程中运行，每组从同一基础模型新建 LoRA。
+
+```bash
+train_and_check_ver29() (
+  run="$LOG/$1"
+  name="$2"
+  epochs="$3"
+  seed="$4"
+  batch="$5"
+  oracle="$6"
+  "$PT" -B training/sampler.py train "$run/panel" "$TOK" "$run" "$name" \
+    --rank 16 --lr .0001 --epochs "$epochs" --batch "$batch" --seed "$seed" --execute
+  "$PT" -B record_sampler.py "$run/$name" "$run/receipts" "$name"
+  "$PT" -B training/sampler.py compare "$run/panel" "$TOK" "$run" "$name" --only sampler --execute
+  weights="$run/$name/weights.json"
+  live="$run/live-$name"
+  mkdir -p "$live/native" "$live/brief"
+  python training/trio_probe_v29.py "$DATA" "$run/panel" "$live/full" \
+    --weights "$weights" --tokenizer "$TOK" --python "$PT" --execute
+  python training/live_ab_v25.py "$DATA" "$live/ab" "$weights" "$TOK" "$PT" --version 29 --execute
+  for i in 0 1 2 3; do
+    python training/brief_sdk_v21.py "$DATA" "$live/native/v29-$i" "$weights" "$TOK" "$PT" v29 --device "$i" --native --execute
+    python training/brief_sdk_v21.py "$DATA" "$live/brief/v29-$i" "$weights" "$TOK" "$PT" v29 --device "$i" --execute
+  done
+  python training/audit_folds_v22.py "$live/brief" "$weights" --versions 29 > "$live/brief-folds.json"
+  python training/trio_audit_v29.py "$run/panel" "$run/$name" "$run/receipts/$name/record.json" \
+    "$live" "$AB_REFERENCE" "$oracle" > "$run/audit.json"
+)
+train_and_check_ver29 d5 "$FINAL_NAME" 5 2929 50 "$LOG/health.json"
+```
+
+若还需复现三组原型的训练和实测，在同一 shell 内继续执行以下命令。不同 ZIP 的诊断风险分别核算。
+
+```bash
+(
+  cd "$LOG/control/finals"
+  train_and_check_ver29 d4 "$FIRST_NAME" 5 2929 48 "$LOG/control/health.json"
+  train_and_check_ver29 d4b "$SECOND_NAME" 4 3929 48 "$LOG/control/health.json"
+  train_and_check_ver29 d4c "$THIRD_NAME" 5 2929 50 "$LOG/control/health.json"
+)
+python training/decision_risk_v29.py "$LOG/d4" "$LOG/d4b" "$LOG/d4c" > "$LOG/decision-risk.json"
+python training/decision_risk_v29.py "$LOG/d5" > "$LOG/d5/decision-risk.json"
+```
+
+原始提示对应发布入口。附加运维说明仅用于检验上下文敏感性。每组包含 120 次动作诊断、完整来源的 2 次初选、A/B 共 20 轮实测和 C 两组各 40 轮实测。原始提示的四折结果及 A/B 预测对照在各自的 audit.json 中。
+
 ## lora_ver28
 
 [冷启动高估与更新验收对照](../records/lora_ver28.md)比较 ver27、ver28 两个发布包。沿用 [ver25 的微调权重](../records/lv25-abc-types-r16-e5-s2525.md)。配对回放采用固定动作回复，不调用在线服务。先分别选 A5、A7，之后优先选联合更新，不可用时保留父模型。每个版本自行拟合和验收。

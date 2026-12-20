@@ -16,10 +16,10 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from starter_oracle_v26 import ACTIONS, ROOT, digest, schedules
+from starter_oracle_v26 import ACTIONS, ROOT, digest, parse_actions, schedules, selected_actions
 
 VERSIONS = ("lora_ver26", "lora_ver27")
-AVAILABLE = (*VERSIONS, "lora_ver28")
+AVAILABLE = (*VERSIONS, "lora_ver28", "lora_ver29")
 SHIFTS = (-4, -2, -1, 0, 1, 2, 4)
 EPS = 1.e-7
 
@@ -48,7 +48,7 @@ def direction(h):
     return step
 
 
-def probe(state, model, x, starter):
+def probe(state, model, x, starter, coherent=False):
     h = model.meta["signal_v5"]
     step = direction(h)
     clean = state.project(model, x)
@@ -61,8 +61,18 @@ def probe(state, model, x, starter):
     for k in SHIFTS:
         query = x.copy()
         query[:, 73:85] += k*step
-        identity["inputs"].append(digest(query.tobytes()))
+        # v29 appends independent features before the validity flag.
+        # The underlying flight bytes are already paired by the data digest.
+        if coherent and "health" in h:
+            legs = query[:, 85:-1].reshape(len(query), 2, 67)
+            legs[:, :, 55:] += k*step
+        else:
+            np.testing.assert_array_equal(query[:, 85:], x[:, 85:])
+        shared = np.column_stack((query[:, :85], query[:, -1]))
+        identity["inputs"].append(digest(shared.tobytes()))
         p = state.project(model, query)
+        if coherent and "health" in h:
+            np.testing.assert_allclose(p[:, 12]-clean[:, 12], k*h["noise"], atol=1.e-8, rtol=0.)
         delta = query[:, 73:85]-x[:, 73:85]
         np.testing.assert_allclose(delta @ h["auxiliary"], 0., atol=1.e-8, rtol=0.)
         np.testing.assert_array_equal(delta[:, 4], 0.)
@@ -74,7 +84,7 @@ def probe(state, model, x, starter):
     return identity, clean[:, 8], np.stack(output)
 
 
-def worker(data, version, tmp):
+def worker(data, version, tmp, requested=ACTIONS, coherent=False):
     archive = ROOT/"dist"/(version+".zip")
     content = archive.read_bytes()
     checksum = digest(content)
@@ -101,7 +111,8 @@ def worker(data, version, tmp):
     config = (data/"C/baselines/configs/C.json").read_bytes()
     cfg = json.loads(config)
     settings = {k: cfg[k] for k in ("hidden", "batch_size", "learning_rate", "seed")}
-    folds, errors = [], {a: {} for a in ACTIONS}
+    choices = selected_actions(version, requested)
+    folds, errors = [], {a: {} for a in choices}
     for i, unit in enumerate(units):
         fit = tmp/"fit.jsonl"
         fit.write_bytes(b"".join(raw[j] for k, g in enumerate(units) if k != i for j in g))
@@ -120,12 +131,12 @@ def worker(data, version, tmp):
         groups = {mode: ids[:5] for mode, ids in schedules(idx)}
         groups["quarter"] = idx[4*idx < len(unit)]
         paired = {}
-        for action in ACTIONS:
+        for slot, action in zip(ACTIONS, choices, strict=True):
             model = state.fit(base, train, state.INITIAL[action])
-            info, novelty, prediction = probe(state, model, x[unit], starter)
+            info, novelty, prediction = probe(state, model, x[unit], starter, coherent)
             groups["quarter_novel"] = idx[(4*idx < len(unit)) & (novelty > 0.)]
             info["rows"] = {name: digest(ids.tobytes()) for name, ids in groups.items()}
-            paired[action] = info
+            paired[slot] = info
             for name, ids in groups.items():
                 residual = prediction[:, ids]-y[unit[ids]]
                 errors[action].setdefault(name, []).append(residual.tolist())
@@ -156,10 +167,11 @@ def stats(errors, index):
                 shift_rms=np.sqrt(np.mean(movement**2, axis=1)).tolist())
 
 
-def compare(data, versions):
+def compare(data, versions, requested=ACTIONS, coherent=False):
     workers = []
     for version in versions:
-        raw = subprocess.check_output([sys.executable, "-B", __file__, data, "--worker", version])
+        raw = subprocess.check_output([sys.executable, "-B", __file__, data, "--worker", version,
+                                       "--actions", *requested]+(["--coherent"] if coherent else []))
         result = json.loads(raw)
         if result["version"] != version:
             raise ValueError("worker identity mismatch")
@@ -169,17 +181,23 @@ def compare(data, versions):
         raise ValueError("unpaired checkpoints, data, schedules, geometry or interventions")
     if versions[0] == versions[1] and a != b:
         raise ValueError("self-check failed")
-    actions = {name: {} for name in ACTIONS}
-    for action in ACTIONS:
-        for name, left in a["errors"][action].items():
+    action_order = [selected_actions(v, requested) for v in versions]
+    actions = {name: {} for name in action_order[1]}
+    for old, action in zip(*action_order, strict=True):
+        for name, left in a["errors"][old].items():
             folds = [np.stack(pair) for pair in zip(left, b["errors"][action][name], strict=True)]
             pooled = np.concatenate(folds, axis=2)
             actions[action][name] = {
                 str(k): dict(pooled=stats(pooled, j), per_device=[stats(fold, j) for fold in folds])
                 for j, k in enumerate(SHIFTS)}
+    shift = ("The two directional profiles receive the same shift when present. " if coherent else
+             "Only the shared gas moments are shifted. Additional features remain fixed. ")
     return dict(versions=versions, archives=[w["archive"] for w in workers], pair=a["pair"],
-                protocol="Frozen S1, 5 rows per schedule. Quarter uses index/length < 0.25. "
+                action_order=action_order,
+                protocol="Probes use A7/A5 slots, metrics use the second version's choices. "
+                         "Frozen S1, 5 rows per schedule. Quarter uses index/length < 0.25. "
                          "Novelty > 0 on original inputs. Shift = k times training noise. "
+                         +shift+
                          "Arrays follow versions, bias = prediction - truth. Pooled by row. "
                          "Change compares versions, shift_rms compares to the same version at k=0.",
                 tolerance=EPS, actions=actions)
@@ -192,10 +210,11 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("--versions", choices=AVAILABLE, type=version_name, nargs=2, default=VERSIONS)
     cli.add_argument("--worker", choices=AVAILABLE, help=SUPPRESS)
-    args = cli.parse_args()
+    cli.add_argument("--coherent", action="store_true", help="Shift whole-flight and leg moments together")
+    args = parse_actions(cli)
     if args.worker:
         with TemporaryDirectory() as tmp:
-            report = worker(args.data, args.worker, Path(tmp))
+            report = worker(args.data, args.worker, Path(tmp), args.actions, args.coherent)
     else:
-        report = compare(args.data, args.versions)
+        report = compare(args.data, args.versions, args.actions, args.coherent)
     print(json.dumps(report, allow_nan=False))

@@ -22,7 +22,22 @@ VERSIONS = ("lora_ver25", "lora_ver26")
 ACTIONS = ("A7", "A5")
 
 
-def worker(data, version, tmp):
+def selected_actions(version, requested):
+    return tuple(requested) if version == "lora_ver29" else ACTIONS
+
+
+def parse_actions(cli):
+    cli.add_argument("--actions", choices=(*ACTIONS, "A3", "A4"), nargs=2, default=ACTIONS,
+                     help="Two distinct v29 choices paired with A7 then A5 from earlier versions.")
+    args = cli.parse_args()
+    if len(set(args.actions)) != 2:
+        cli.error("select two distinct actions")
+    if not args.worker and tuple(args.actions) != ACTIONS and "lora_ver29" not in args.versions:
+        cli.error("custom actions require lora_ver29")
+    return args
+
+
+def worker(data, version, tmp, requested=ACTIONS):
     archive = ROOT/"dist"/(version+".zip")
     content = archive.read_bytes()
     checksum = digest(content)
@@ -65,7 +80,7 @@ def worker(data, version, tmp):
         parent = digest(checkpoint.read_bytes())
         pred = {"starter": base.predict(x[unit, :18])}
         experiments = {}
-        for action in ACTIONS:
+        for action in selected_actions(version, requested):
             model = state.fit(base, train, state.INITIAL[action])
             p = state.project(model, x[unit])
             pred[action] = state.predict(model.meta["signal_v5"], p)
@@ -138,16 +153,18 @@ def changes(starter, old, new):
                 devices_improved=int(((new**2).mean(1) < (old**2).mean(1)).sum()))
 
 
-def audit(data, versions):
+def audit(data, versions, requested=ACTIONS):
     workers = {}
     for version in versions:
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/"worker.json"
-            subprocess.run([sys.executable, "-B", __file__, data, "--worker", version, tmp], check=True)
+            subprocess.run([sys.executable, "-B", __file__, data, "--worker", version, tmp,
+                            "--actions", *requested], check=True)
             workers[version] = json.loads(path.read_text())
     ref = workers[versions[0]]
     if any(w["pair"] != ref["pair"] for w in workers.values()):
         raise ValueError("different starting checkpoints, folds or data")
+    action_order = {v: selected_actions(v, requested) for v in versions}
     modes = {}
     for mode in ref["errors"]:
         modes[mode] = {}
@@ -157,13 +174,13 @@ def audit(data, versions):
             result = dict(n=starter.size, starter=metrics(starter), three_way_switch={})
             for v, values in rows.items():
                 np.testing.assert_array_equal(values[:, 0], starter)
-                result[v] = {a: compare(starter, values[:, j]) for j, a in enumerate(ACTIONS, 1)}
+                result[v] = {a: compare(starter, values[:, j]) for j, a in enumerate(action_order[v], 1)}
                 best = np.argmin(np.abs(values), axis=1, keepdims=True)
                 result["three_way_switch"][v] = metrics(np.take_along_axis(values, best, axis=1)[:, 0])
             if len(rows) == 2:
-                a, b = (rows[v] for v in sorted(rows))
+                a, b = rows.values()
                 result["changes"] = {name: changes(starter, a[:, j], b[:, j])
-                                     for j, name in enumerate(ACTIONS, 1)}
+                                     for j, name in enumerate(action_order[versions[1]], 1)}
             if k == 0 and "lora_ver26" in workers:
                 result["starter_ablation"] = {}
                 for action, experiments in workers["lora_ver26"]["ablations"][mode].items():
@@ -174,19 +191,19 @@ def audit(data, versions):
                         relative_moves=int((np.abs(full-raw) > 1.e-7).sum()))
             modes[mode][label] = result
     return dict(protocol="frozen S1 and S2, no updates, errors = prediction minus answer",
-                archives={v: w["archive"] for v, w in workers.items()}, **ref["pair"], modes=modes)
+                action_order=action_order, archives={v: w["archive"] for v, w in workers.items()}, **ref["pair"], modes=modes)
 
 
 if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27", "lora_ver28"), nargs="+", default=VERSIONS)
+    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27", "lora_ver28", "lora_ver29"), nargs="+", default=VERSIONS)
     cli.add_argument("--worker", nargs=2, help=SUPPRESS)
-    args = cli.parse_args()
+    args = parse_actions(cli)
     if args.worker:
         version, folder = args.worker
-        result = worker(args.data, version, Path(folder))
+        result = worker(args.data, version, Path(folder), args.actions)
         (Path(folder)/"worker.json").write_text(json.dumps(result, allow_nan=False))
     else:
-        print(json.dumps(audit(args.data, args.versions), allow_nan=False, indent=2))
+        print(json.dumps(audit(args.data, args.versions, args.actions), allow_nan=False, indent=2))

@@ -13,10 +13,11 @@ import thermal
 import starter_guard as guard
 import cold_v27
 import cold_v28
+import health_v29
+from signals import PLANS
 
-INITIAL = {"A7": {"family": "typed", "risk": "adaptive"},
-           "A5": {"family": "typed", "risk": "pooled"}}
-WIDTH = 11
+INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4")}
+WIDTH = 14
 
 
 def fit(parent, train, spec):
@@ -30,7 +31,7 @@ def fit(parent, train, spec):
         h = child.meta["signal_v5"]
         z = core._flight(h, x)-h["mean"]
         groups = [g for g in sections(y) if len(g) >= 12 and np.ptp(y[g]) > 0.]
-        h.update(transfer=28, spec=spec, thermal=thermal.fit_type(h, z))
+        h.update(transfer=29, spec=spec, thermal=thermal.fit_type(h, z))
         h.update(device_prior.fit(h, z, groups))
         # The official starter stays frozen. Give each trajectory a single
         # vote in its healthy reference, regardless of the number of flights.
@@ -45,6 +46,8 @@ def fit(parent, train, spec):
             if wear[last] > knots[-1]:
                 knots.append(float(wear[last]))
                 labels.append(float(y[last]))
+        if x.shape[1] == 220:
+            h["health"] = health_v29.fit(h, train, groups)
         h.pop("anchor")
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
@@ -56,6 +59,10 @@ def fit(parent, train, spec):
         raise ValueError("no new gas observations")
     child = deepcopy(parent)
     h = child.meta["signal_v5"]
+    h.pop("bridge", None)
+    if "health" in h:
+        extent = np.r_[y[m], h.get("observed_range", [])]
+        h["observed_range"] = [float(extent.min()), float(extent.max())]
     h.update(thermal.updates(h, x[m], y[m], spec["method"]))
     h["limit"] = guard.fit_limit(h, x[m], y[m])
     h["limit_only"] = False
@@ -72,19 +79,31 @@ def project(model, x):
     cold, novelty, vote = device_prior.predict(h, q, z @ h["auxiliary"], p[:, 0], p[:, 4])
     heat = thermal.score(h, z, q)
     starter = guard.cold(h, p, novelty, vote, heat, cold.copy())
-    if h["spec"]["risk"] == "pooled":
+    launch = np.where(p[:, 6], starter, p[:, 5])
+    if "health" in h and h["spec"].get("sensor") == "pulse":
+        long = dict(h, spec=INITIAL["A7"])
+        starter = guard.cold(long, p, novelty, vote, heat, cold.copy())
+    elif h["spec"]["risk"] == "pooled":
         cold += .5*(1.-novelty)*(p[:, 0]-cold)
     p[:, 0] = np.where(p[:, 6], cold, p[:, 5])
-    return np.column_stack((p, heat, novelty, vote, np.where(p[:, 6], starter, p[:, 5])))
+    base = np.column_stack((p, heat, novelty, vote, np.where(p[:, 6], starter, p[:, 5])))
+    if "health" not in h:
+        return base
+    return np.column_stack((base, health_v29.project(h, x[:, 85:-1]), launch))
 
 
 def predict(h, p):
-    if p.ndim != 2 or p.shape[1] != WIDTH or not np.isfinite(p).all():
+    if p.ndim != 2 or p.shape[1] != (WIDTH if "health" in h else 11) or not np.isfinite(p).all():
         raise ValueError("invalid device projection")
     # Never feed the transient correction into the limit fit or long clock.
     if "posterior" not in h:
+        if "health" in h:
+            return health_v29.readout(h, p)[0]
         return cold_v28.components(h, p)[0]
-    return guard.predict(h, p)
+    base = guard.predict(h, p)
+    if h.get("bridge") and h.get("limit_only") and h.get("limit"):
+        return health_v29.bridge(h, p, base)
+    return base
 
 
 def transfer(h, x, y, method):
@@ -150,7 +169,12 @@ def evidence(parent, train):
     if not isinstance(train, TrainingSplit):
         raise ValueError("training data required")
     if not train.get("projected"):
-        return core.evidence(parent, train)
+        info = core.evidence(parent, train)
+        if train["x"].shape[1] == 220:
+            legs = train["x"][:, 85:-1].reshape(-1, 2, 67)
+            contrast = np.abs(legs[:, 0, 55:]-legs[:, 1, 55:]).mean(1)
+            info.extend(float(t) for t in np.quantile(contrast, [.5, .9]))
+        return info
     h = parent.meta["signal_v5"]
     mask = train["new"] & (train["x"][:, 6] > 0.)
     x, y = train["x"][mask], train["y"][mask]
@@ -158,8 +182,12 @@ def evidence(parent, train):
         return [0]
     e = y-predict(h, x)
     snr = x[:, 1]/max(h["noise"], .001)
-    return [len(y), h.get("seen", 0), float(np.median(e)), float(np.ptp(y)),
+    info = [len(y), h.get("seen", 0), float(np.median(e)), float(np.ptp(y)),
             float(np.mean(x[:, 8])), float(np.mean(x[:, 9])), float(snr.mean()), float(np.ptp(snr))]
+    if "health" in h:
+        info.extend([float(np.median(x[:, 11]-x[:, 4])),
+                     float(np.median((x[:, 12]-x[:, 1])/h["health"]["width"]))])
+    return info
 
 
 def _limit_safe(before, alt):
@@ -168,6 +196,33 @@ def _limit_safe(before, alt):
 
 
 def review(parent, child, train, before, val):
+    h = parent.meta["signal_v5"]
+    if "health" not in h:
+        return _clock_review(parent, child, train, before, val)
+    # Select the durable state against its own stable comparator. A temporary
+    # extrapolation must neither unlock nor disqualify a long-term clock.
+    import drift
+    ref = guard.predict(h, val["x"]) if "posterior" in h else cold_v28.components(h, val["x"])[0]
+    anchor = drift.score_projection(h, val, ref)
+    after, check = _clock_review(parent, child, train, anchor, val)
+    if not check["passed"]:
+        return after, check
+    c = child.meta["signal_v5"]
+    lo, hi = c["observed_range"]
+    if check.get("limit_only") and hi-lo < h["cold_band"]["window"]:
+        # Offer several fixed readouts of an identical training-only fit.
+        # Accept only a bounded change on overall, worst and fresh rows.
+        for gain in (1., .5, .25, .125):
+            c["bridge"] = gain
+            trial = drift.measure(child, val)
+            if _limit_safe(before, trial) and _limit_safe(anchor, trial):
+                check["bridge"] = gain
+                return trial, check
+        c.pop("bridge")
+    return after, check
+
+
+def _clock_review(parent, child, train, before, val):
     h, fitted = (v.meta["signal_v5"] for v in (parent, child))
     if "posterior" in h:
         return _select(parent, child, train, before, val)

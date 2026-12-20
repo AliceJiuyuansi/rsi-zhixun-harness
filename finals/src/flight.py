@@ -12,7 +12,7 @@ def observe(raw, stats=None):
             or np.any(t24 <= t) or np.any(t30 <= t24)):
         # An invalid gas path cannot update the clock. Use the incoming
         # CPU network for this flight, with a separate validity indicator.
-        return np.zeros(68)
+        return np.zeros(202)
     theta = np.sqrt(t/518.67)
     inputs = [(fan/theta-2050.)/300., (mach-.58)/.12, (t-480.)/24.,
               np.log(p/8.), (angle-65.)/15.]
@@ -28,6 +28,8 @@ def observe(raw, stats=None):
                                         t50/t48, p24/p, p30/p24, p50/p, fuel*theta/p,
                                         low, high, ps30/p30)))
     x, y = design.mean(0), response.mean(0)
+    import health_v29
+    legs = health_v29.observe(s, design, response)
     if stats is not None:
         design -= x
         response -= y
@@ -36,4 +38,4 @@ def observe(raw, stats=None):
                 stats[name] += value
             else:
                 stats[name] = value
-    return np.r_[x, y, 1.]
+    return np.r_[x, y, legs, 1.]

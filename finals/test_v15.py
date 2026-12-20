@@ -20,6 +20,9 @@ class TestV15(unittest.TestCase):
         for task in "BC":
             for h in ({}, self.h):
                 opts, obs = drift.menu(dict(profile=task, signal_v5=h), "next", self.base, [], 1, 4)
+                # Match the live C cold-menu namespace introduced after v15.
+                if task == "C" and not h:
+                    obs.update(typed=True)
                 self.assertIn("A8", opts)
                 self.assertGreater(len(opts), 1)
                 for raw, valid in [('{"choice":"hold"}', True), ('{"choice":"skip"}', False)]:
