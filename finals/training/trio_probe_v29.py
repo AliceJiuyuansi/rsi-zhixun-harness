@@ -14,9 +14,12 @@ from replay_transfer import ROOT, append
 
 
 def run(args, tmp):
-    archive = ROOT/"dist/lora_ver29.zip"
-    digest = sha256(archive.read_bytes()).hexdigest()
     audit = json.loads((args.panel/"audit.json").read_bytes())
+    policy = audit["policy"]
+    if policy not in ("lora_ver29", "lora_ver30"):
+        raise ValueError("unexpected release")
+    archive = ROOT/"dist"/(policy+".zip")
+    digest = sha256(archive.read_bytes()).hexdigest()
     raw = (args.panel/"meta.json").read_bytes()
     if (f"{digest}  {archive.name}" not in (ROOT/"SHA256SUMS").read_text().splitlines()
             or digest != audit["archive"] or audit["sha256"] != sha256(raw).hexdigest()):
@@ -34,7 +37,7 @@ def run(args, tmp):
     data = args.data/"C"
     train, val = (data/"public"/f"{k}.jsonl" for k in ("train", "validation"))
     train_run(str(data/"baselines/configs/C.json"), train, val, tmp/"fit")
-    args.version = "v29"
+    args.version = "v"+policy.removeprefix("lora_ver")
     args.policy = "live" if args.execute else "dry"
     if args.execute:
         uri = json.loads(args.weights.read_bytes())["uri"]
@@ -58,7 +61,7 @@ def run(args, tmp):
             folder.mkdir()
             host = LocalRun(folder, "C", args.policy, tmp/"fit/checkpoint.npz", train, val)
             rec = host.step(choose)["configuration"]
-            if (rec["policy"] != "lora_ver29" or not rec["state_saved"] or len(rec["results"]) > 1
+            if (rec["policy"] != policy or not rec["state_saved"] or len(rec["results"]) > 1
                     or len(rec["calls"]) != 1 or rec["train_sha256"] != audit["data"]):
                 raise ValueError("inconsistent SDK round")
             append(args.output/"rounds.jsonl", rec)

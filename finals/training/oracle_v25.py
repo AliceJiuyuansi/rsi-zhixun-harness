@@ -117,14 +117,14 @@ def evaluate(data, tmp, cold=DEFAULT_COLD):
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--version", choices=("lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29"), default=VERSION)
-    cli.add_argument("--actions", choices=(*DEFAULT_COLD, "A3", "A4"), nargs="+", default=DEFAULT_COLD,
+    cli.add_argument("--version", choices=("lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29", "lora_ver30"), default=VERSION)
+    cli.add_argument("--actions", choices=(*DEFAULT_COLD, "A3", "A4", "A6"), nargs="+", default=DEFAULT_COLD,
                      help="v29 cold choices: primary rollout, alternative, optional other Oracle candidates.")
     args = cli.parse_args()
     if len(args.actions) < 2 or len(set(args.actions)) != len(args.actions):
         cli.error("select at least two distinct cold actions")
-    if tuple(args.actions) != DEFAULT_COLD and args.version != "lora_ver29":
-        cli.error("custom actions require lora_ver29")
+    if tuple(args.actions) != DEFAULT_COLD and args.version not in ("lora_ver29", "lora_ver30"):
+        cli.error("custom actions require lora_ver29 or newer")
     VERSION = args.version
     archive = ROOT/"dist"/(VERSION+".zip")
     source = digest(archive.read_bytes())

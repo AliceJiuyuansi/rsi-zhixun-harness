@@ -21,7 +21,7 @@ def sections(y):
 
 
 def _flight(h, x):
-    if x.ndim != 2 or x.shape[1] not in (86, 220) or not np.isfinite(x).all():
+    if x.ndim != 2 or x.shape[1] not in (86, 220, 256) or not np.isfinite(x).all():
         raise ValueError("expected v4 flight moments")
     return x[:, 73:85]-x[:, 18:73] @ h["condition"]
 

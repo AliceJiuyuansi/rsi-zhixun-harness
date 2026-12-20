@@ -43,10 +43,12 @@ def report(folder, seeds, versions=(26, 27), comparisons=("A5:A5", "A7:A7")):
     for comparison in comparisons:
         reference, action = comparison.split(":")
         choices = dict(zip(versions, (reference, action), strict=True))
-        if action in actions or any(a not in ("A5", "A7", "A3", "A4") for a in choices.values()):
+        if action in actions or any(a not in ("A5", "A7", "A3", "A4", "A6") for a in choices.values()):
             raise ValueError("use valid actions with distinct target keys")
-        if any(a in ("A3", "A4") and v != 29 for v, a in choices.items()):
-            raise ValueError("pulse and range require v29")
+        if any(a == "A6" and v != 30 for v, a in choices.items()):
+            raise ValueError("dynamic requires v30")
+        if any(a in ("A3", "A4") and v not in (29, 30) for v, a in choices.items()):
+            raise ValueError("pulse and range require v29 or newer")
         sdk, cpu, size = {}, {i: [] for i in versions}, {i: [] for i in versions}
         for window in ("sparse", "early", "middle", "late"):
             name = f"{action}-{window}"
@@ -100,7 +102,7 @@ def report(folder, seeds, versions=(26, 27), comparisons=("A5:A5", "A7:A7")):
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
-    cli.add_argument("--versions", type=int, choices=(26, 27, 28, 29), nargs=2, default=(26, 27))
+    cli.add_argument("--versions", type=int, choices=(26, 27, 28, 29, 30), nargs=2, default=(26, 27))
     cli.add_argument("--pairs", nargs="+", default=["A5:A5", "A7:A7"],
                      help="REF:NEW cold choices, e.g. A5:A3 A7:A4. Name SDK folders by NEW action.")
     cli.add_argument("--seeds", type=int, nargs="+", default=[62361, 62362, 270331, 270332])

@@ -15,7 +15,7 @@ import numpy as np
 
 from replay_transfer import replay
 
-COLD = {"A5": "pooled", "A7": "typed", "A3": "pulse", "A4": "range"}
+COLD = {"A5": "pooled", "A7": "typed", "A3": "pulse", "A4": "range", "A6": "dynamic"}
 
 
 def choose(frame, action=None):
@@ -77,7 +77,7 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("schedule", choices=("sparse", "early", "middle", "late"))
-    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29"), default=("v22", "v23"))
+    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30"), default=("v22", "v23"))
     fixed = cli.add_mutually_exclusive_group()
     fixed.add_argument("--action", choices=COLD, help="One fixed cold choice for all releases, then joint.")
     fixed.add_argument("--actions", choices=COLD, nargs="+",
@@ -90,8 +90,10 @@ if __name__ == "__main__":
     args.actions = args.actions or [args.action]*len(versions)
     if len(set(versions)) != len(versions):
         cli.error("duplicate version")
-    if any(a in ("A3", "A4") and v != "v29" for v, a in zip(versions, args.actions)):
-        cli.error("pulse and range require v29")
-    if any(args.actions) and not set(versions) <= {"v25", "v26", "v27", "v28", "v29"}:
+    if any(a == "A6" and v != "v30" for v, a in zip(versions, args.actions)):
+        cli.error("dynamic requires v30")
+    if any(a in ("A3", "A4") and v not in ("v29", "v30") for v, a in zip(versions, args.actions)):
+        cli.error("pulse and range require v29 or newer")
+    if any(args.actions) and not set(versions) <= {"v25", "v26", "v27", "v28", "v29", "v30"}:
         cli.error("--action requires --versions v25 or later")
     run(args)

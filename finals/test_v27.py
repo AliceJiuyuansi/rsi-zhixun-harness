@@ -126,6 +126,10 @@ class ColdReadout(TestCase):
     def test_persistence_and_single_prediction(self):
         x = self.train["x"][::4]
         for spec in state.INITIAL.values():
+            if spec.get("dynamic"):
+                with self.assertRaises(ValueError):
+                    state.fit(self.parent, self.train, spec)
+                continue
             m = state.fit(self.parent, self.train, spec)
             with TemporaryDirectory() as tmp:
                 path = Path(tmp)/"checkpoint.npz"

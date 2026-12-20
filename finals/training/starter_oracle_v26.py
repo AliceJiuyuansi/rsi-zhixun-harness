@@ -23,17 +23,19 @@ ACTIONS = ("A7", "A5")
 
 
 def selected_actions(version, requested):
-    return tuple(requested) if version == "lora_ver29" else ACTIONS
+    if version == "lora_ver29" and "A6" in requested:
+        return ("A4", "A3")
+    return tuple(requested) if version in ("lora_ver29", "lora_ver30") else ACTIONS
 
 
 def parse_actions(cli):
-    cli.add_argument("--actions", choices=(*ACTIONS, "A3", "A4"), nargs=2, default=ACTIONS,
+    cli.add_argument("--actions", choices=(*ACTIONS, "A3", "A4", "A6"), nargs=2, default=ACTIONS,
                      help="Two distinct v29 choices paired with A7 then A5 from earlier versions.")
     args = cli.parse_args()
     if len(set(args.actions)) != 2:
         cli.error("select two distinct actions")
-    if not args.worker and tuple(args.actions) != ACTIONS and "lora_ver29" not in args.versions:
-        cli.error("custom actions require lora_ver29")
+    if not args.worker and tuple(args.actions) != ACTIONS and not {"lora_ver29", "lora_ver30"}.intersection(args.versions):
+        cli.error("custom actions require lora_ver29 or newer")
     return args
 
 
@@ -198,7 +200,7 @@ if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27", "lora_ver28", "lora_ver29"), nargs="+", default=VERSIONS)
+    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27", "lora_ver28", "lora_ver29", "lora_ver30"), nargs="+", default=VERSIONS)
     cli.add_argument("--worker", nargs=2, help=SUPPRESS)
     args = parse_actions(cli)
     if args.worker:

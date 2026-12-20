@@ -14,10 +14,15 @@ import starter_guard as guard
 import cold_v27
 import cold_v28
 import health_v29
+import response_v30
 from signals import PLANS
 
-INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4")}
-WIDTH = 14
+INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
+WIDTH = 17
+
+
+def projection_width(head):
+    return WIDTH if "sysid" in head else 14 if "health" in head else 11
 
 
 def fit(parent, train, spec):
@@ -31,7 +36,7 @@ def fit(parent, train, spec):
         h = child.meta["signal_v5"]
         z = core._flight(h, x)-h["mean"]
         groups = [g for g in sections(y) if len(g) >= 12 and np.ptp(y[g]) > 0.]
-        h.update(transfer=29, spec=spec, thermal=thermal.fit_type(h, z))
+        h.update(transfer=30 if x.shape[1] == 256 else 29, spec=spec, thermal=thermal.fit_type(h, z))
         h.update(device_prior.fit(h, z, groups))
         # The official starter stays frozen. Give each trajectory a single
         # vote in its healthy reference, regardless of the number of flights.
@@ -46,8 +51,14 @@ def fit(parent, train, spec):
             if wear[last] > knots[-1]:
                 knots.append(float(wear[last]))
                 labels.append(float(y[last]))
-        if x.shape[1] == 220:
-            h["health"] = health_v29.fit(h, train, groups)
+        if spec.get("dynamic"):
+            if x.shape[1] != 256:
+                raise ValueError("missing flight dynamics")
+            h["sysid"] = response_v30.fit(train, groups)
+        if x.shape[1] in (220, 256):
+            # Pin the feature layout of the released directional estimator.
+            prior = TrainingSplit(train, x=np.column_stack((x[:, :219], x[:, -1])))
+            h["health"] = health_v29.fit(h, prior, groups)
         h.pop("anchor")
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
@@ -89,16 +100,19 @@ def project(model, x):
     base = np.column_stack((p, heat, novelty, vote, np.where(p[:, 6], starter, p[:, 5])))
     if "health" not in h:
         return base
-    return np.column_stack((base, health_v29.project(h, x[:, 85:-1]), launch))
+    profile = np.column_stack((base, health_v29.project(h, x[:, 85:219]), launch))
+    if "sysid" in h:
+        return response_v30.extend(h, profile, x)
+    return profile
 
 
 def predict(h, p):
-    if p.ndim != 2 or p.shape[1] != (WIDTH if "health" in h else 11) or not np.isfinite(p).all():
+    if p.ndim != 2 or p.shape[1] != projection_width(h) or not np.isfinite(p).all():
         raise ValueError("invalid device projection")
     # Never feed the transient correction into the limit fit or long clock.
     if "posterior" not in h:
         if "health" in h:
-            return health_v29.readout(h, p)[0]
+            return response_v30.cold(h, p)
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
@@ -170,8 +184,8 @@ def evidence(parent, train):
         raise ValueError("training data required")
     if not train.get("projected"):
         info = core.evidence(parent, train)
-        if train["x"].shape[1] == 220:
-            legs = train["x"][:, 85:-1].reshape(-1, 2, 67)
+        if train["x"].shape[1] in (220, 256):
+            legs = train["x"][:, 85:219].reshape(-1, 2, 67)
             contrast = np.abs(legs[:, 0, 55:]-legs[:, 1, 55:]).mean(1)
             info.extend(float(t) for t in np.quantile(contrast, [.5, .9]))
         return info
@@ -187,6 +201,12 @@ def evidence(parent, train):
     if "health" in h:
         info.extend([float(np.median(x[:, 11]-x[:, 4])),
                      float(np.median((x[:, 12]-x[:, 1])/h["health"]["width"]))])
+    if h.get("transfer") == 30:
+        # Sign consistency and movement across the newly released training span.
+        age = y-y.mean()
+        spread = float(age @ age)
+        slope = float(age @ (x[:, 1]-x[:, 1].mean()))/spread if spread else 0.
+        info.extend([float(np.mean(e > 0.)), -slope*float(np.ptp(y))/max(h["noise"], .001)])
     return info
 
 
@@ -212,10 +232,20 @@ def review(parent, child, train, before, val):
     if check.get("limit_only") and hi-lo < h["cold_band"]["window"]:
         # Offer several fixed readouts of an identical training-only fit.
         # Accept only a bounded change on overall, worst and fresh rows.
+        # A transient can improve on the unadjusted clock while the
+        # unadjusted clock itself already misses the parent's short-range
+        # bound. Check the *same* candidate before and after the readout.
+        pilot = None
+        if "sysid" in h and "posterior" not in h and not _limit_safe(before, after):
+            pilot = drift.score_projection(h, val, health_v29.readout(h, val["x"])[0])
         for gain in (1., .5, .25, .125):
             c["bridge"] = gain
             trial = drift.measure(child, val)
-            if _limit_safe(before, trial) and _limit_safe(anchor, trial):
+            recover = (pilot is not None and _limit_safe(pilot, trial)
+                       and trial["rmse"] < after["rmse"]
+                       and trial["worst_loss"] <= after["worst_loss"]+1.e-8
+                       and trial.get("fresh_rmse", 0.) <= before.get("fresh_rmse", 0.)+2.)
+            if (_limit_safe(before, trial) or recover) and _limit_safe(anchor, trial):
                 check["bridge"] = gain
                 return trial, check
         c.pop("bridge")

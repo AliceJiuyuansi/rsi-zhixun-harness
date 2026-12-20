@@ -157,7 +157,7 @@ def narrow(obs):
 def names(obs):
     mapping = {"A8": "hold"}
     if obs.get("typed") and obs["task"] == "C":
-        return dict(mapping, A3="pulse", A4="range", A5="pooled", A7="typed" if obs["signal"] == "init" else "joint",
+        return dict(mapping, A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
     if obs.get("clock") and obs["task"] == "C":
         return dict(mapping, A5="guarded", A7="population" if obs["signal"] == "init" else "joint",
@@ -236,6 +236,12 @@ def transfer_messages(obs):
         body = dict(task="C", signal=obs["signal"], choices=list(methods))
         if obs["signal"] != "hold":
             body["state"] = obs["fleet"]
+            if obs["signal"] == "update" and len(obs["fleet"]) >= 12:
+                # No use of future batches or validation answers.
+                a = obs["fleet"]
+                body["state"] = [round(float(v), 2) for v in a]
+                body["regime"] = "resolved" if a[6] > 6 or a[7] > 4 else "limited"
+                body["bias"] = "mixed" if .25 < a[10] < .75 else "under" if a[10] >= .75 else "over"
             if obs.get("failed"):
                 body["retry"] = True
         body["reply"] = "只输出一个候选英文名"

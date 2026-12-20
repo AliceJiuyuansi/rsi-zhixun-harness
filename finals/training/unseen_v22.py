@@ -27,7 +27,7 @@ from robust_v21 import FOLDS, ROOT, inner_split, pair_key, pair_metadata
 KEYS = ("version", "sha256", "action", "seed", "sigma")
 BANDS = ("0-20", "20-40", "40-60", "60-100", "all")
 SIGMA = 1.e-4  # Relative sensor perturbation for sensitivity analysis only.
-VERSIONS = ("lora_ver19", "lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29")
+VERSIONS = ("lora_ver19", "lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29", "lora_ver30")
 
 
 def perturb(inputs, rng):
@@ -182,7 +182,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path, nargs="?")
     parser.add_argument("version", choices=VERSIONS, nargs="?")
-    parser.add_argument("--action", choices=("A5", "A7", "A3", "A4"), default="A5")
+    parser.add_argument("--action", choices=("A5", "A7", "A3", "A4", "A6"), default="A5")
     parser.add_argument("--seed", type=int, default=271822)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--compare", type=Path, nargs=2, metavar=("OLD", "NEW"))
@@ -191,8 +191,10 @@ def main():
         return compare(args.root, args.compare)
     if not args.data or not args.version:
         parser.error("provide data and one version, or --compare OLD NEW")
-    if args.action in ("A3", "A4") and args.version != "lora_ver29":
-        parser.error("pulse and range require lora_ver29")
+    if args.action == "A6" and args.version != "lora_ver30":
+        raise ValueError("dynamic requires v30")
+    if args.action in ("A3", "A4") and args.version not in ("lora_ver29", "lora_ver30"):
+        parser.error("pulse and range require lora_ver29 or newer")
     path = args.root/"dist"/(args.version+".zip")
     digest = sha256(path.read_bytes()).hexdigest()
     verify(args.root, args.version, digest)

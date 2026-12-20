@@ -1,0 +1,22 @@
+version: lora_ver30
+control: lora_ver29
+protocol: contest.harness.package.v1
+sdk: 1.0.10
+fit_split: public/train.jsonl
+validation: evaluation_and_selection
+checks:
+  A: preserve_choices_checkpoints_and_predictions
+  B: [cold_load, append, prediction, cpu, numerical_equivalence]
+  C: [early, sparse, middle, late, mixed, single, frozen_s2, updates]
+C:
+  seed: 42
+  train_units: 4
+  reference: A3
+  proposed: A6
+  paired_seeds: [62361, 62362, 270331, 270332, 281001, 281002, 281003, 281004]
+  confirmation_seeds: [290171, 290172, 290173, 290174]
+sampler:
+  base: Qwen/Qwen3.5-4B
+  fresh_adapter: true
+  require_oracle_before_training: true
+  require_real_sdk_replay: true

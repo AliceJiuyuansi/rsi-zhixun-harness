@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver29](records/lora_ver29.md)。C 用方向响应和整次飞行信号联合估计寿命。新 [LoRA 选择器](records/lv29-abc-bridge-r16-e5-s2929.md)学习四种冷启动策略与后续更新。A、B 算法与动作菜单保持原样。见[复现步骤](training/README.md#lora_ver29)。
+当前发布 [lora_ver30](records/lora_ver30.md)。B 分批计算频带能量并复用已验证投影。C 增加单次飞行动态辨识，保留独立验收的长期时钟。A 模型和三任务接口保持原样。见[新 LoRA 训练记录](records/lv30-abc-focus-r16-e5-s3030.md)与[复现步骤](training/README.md#lora_ver30)。
 
 ## 现场赛目录速查
 
@@ -74,6 +74,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver30` | B 分批读取振动数据，C 引入工况校准和滞后响应模型，三次独立微调选择器 |
 | `lora_ver29` | C 引入飞行方向响应、短期寿命预测和四种初始动作，重新训练选择器 |
 | `lora_ver28` | C 加强冷启动高估修正，单独复核首次采用的设备更新，沿用 ver25 选择器 |
 | `lora_ver27` | C 冷启动双向校正、长期时钟双重审核和新增训练误差记录，沿用 ver25 选择器 |
@@ -135,7 +136,10 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver29
+python finals/package.py lora_ver30
+python finals/test_v30.py
+python finals/test_v30_b.py
+python finals/test_v29.py
 python finals/test_v27.py
 python finals/test_v26.py
 python finals/test_v25.py

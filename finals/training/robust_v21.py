@@ -78,8 +78,8 @@ def pair_metadata(draw, action, tail, version):
     def key(label):
         return sha256(json.dumps([*draw, label, *tail], sort_keys=True).encode()).hexdigest()
     result = {"pair": key(action)}
-    if version == "lora_ver29":
-        result["pair_as"] = {a: key(a) for a in ("A5", "A7", "A3", "A4")}
+    if version in ("lora_ver29", "lora_ver30"):
+        result["pair_as"] = {a: key(a) for a in ("A5", "A7", "A3", "A4", "A6")}
     return result
 
 
@@ -149,7 +149,7 @@ def replay(data, folder, action, seed, version=None):
                 tx, ty = np.vstack((tx, projected[~mask])), np.r_[ty, y[added]]
                 vx, vy = np.vstack((vx, projected[mask])), np.r_[vy, y[fresh]]
                 digest.update(b"".join(raw[i] for i in added))
-                backlog = active.meta["signal_v5"].get("transfer") in (25, 26, 27, 28, 29)
+                backlog = active.meta["signal_v5"].get("transfer") in (25, 26, 27, 28, 29, 30)
                 start = consumed if backlog else len(ty)-len(added)
                 update = TrainingSplit(x=tx, y=ty, projected=True, sha256=digest.hexdigest(),
                                        new=np.arange(len(ty)) >= start)
@@ -231,9 +231,9 @@ def compare(paths):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path, nargs="?")
-    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29"], nargs="?")
+    cli.add_argument("version", choices=["lora_ver20", "lora_ver21", "lora_ver22", "lora_ver23", "lora_ver24", "lora_ver25", "lora_ver26", "lora_ver27", "lora_ver28", "lora_ver29", "lora_ver30"], nargs="?")
     cli.add_argument("--root", type=Path, default=ROOT, help="finals directory containing SHA256SUMS and dist/")
-    cli.add_argument("--action", choices=["A7", "A5", "A3", "A4"], default="A7")
+    cli.add_argument("--action", choices=["A7", "A5", "A3", "A4", "A6"], default="A7")
     cli.add_argument("--blocks", action="store_true", help="12 random contiguous support intervals per fold")
     cli.add_argument("--without-scale", action="store_true",
                      help="offline ver23 ablation only, bypass the temporary readout")
@@ -247,8 +247,10 @@ def main():
         return compare(args.compare)
     if not args.data or not args.version:
         cli.error("provide data and version or --compare OLD NEW")
-    if args.action in ("A3", "A4") and args.version != "lora_ver29":
-        cli.error("pulse and range require lora_ver29")
+    if args.action == "A6" and args.version != "lora_ver30":
+        raise ValueError("dynamic requires v30")
+    if args.action in ("A3", "A4") and args.version not in ("lora_ver29", "lora_ver30"):
+        cli.error("pulse and range require lora_ver29 or newer")
     archive = args.root/"dist"/(args.version+".zip")
     digest = sha256(archive.read_bytes()).hexdigest()
     if f"{digest}  {archive.name}" not in (args.root/"SHA256SUMS").read_text().splitlines():

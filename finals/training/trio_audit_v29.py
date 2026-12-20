@@ -1,4 +1,4 @@
-"""Produce a redacted report from the private ver29 SFT, SDK and oracle receipts."""
+"""Produce a redacted report from the private ver29/ver30 SFT, SDK and oracle receipts."""
 from argparse import ArgumentParser
 import json
 import os
@@ -12,10 +12,10 @@ from context_v21 import packaged_selector
 from report_v17 import digest, lines, load
 
 
-def check_training(panel, run, record, archive):
+def check_training(panel, run, record, archive, policy="lora_ver29"):
     audit, cfg = load(panel/"audit.json"), load(run/"config.json")
     meta, traces = load(panel/"meta.json"), load(panel/"traces.json")
-    if not (audit["policy"] == cfg["policy"] == "lora_ver29"
+    if not (audit["policy"] == cfg["policy"] == policy
             and audit["archive"] == cfg["archive"] == archive
             and audit["sha256"] == cfg["source"] == digest(panel/"meta.json")
             and audit["trace_sha256"] == digest(panel/"traces.json")):
@@ -46,10 +46,10 @@ def check_training(panel, run, record, archive):
                                               created=record["created"], sha256=audit["sha256"])
 
 
-def check_oracle(path, traces, archive):
+def check_oracle(path, traces, archive, policy="lora_ver29"):
     oracle = load(path)
     cold = [t for t in traces if "early_sparse" in t]
-    if (oracle["archives"]["lora_ver29"] != archive
+    if (oracle["archives"][policy] != archive
             or [t["held"] for t in cold] != [[0], [1], [2], [3]]):
         raise ValueError("oracle archive or device mismatch")
     compared = 0
@@ -110,11 +110,15 @@ def main():
     for key in ("panel", "run", "record", "live", "ab_reference", "oracle"):
         cli.add_argument(key, type=Path)
     args = cli.parse_args()
-    selector, archive = packaged_selector(29)
-    meta, traces, uri, result = check_training(args.panel, args.run, load(args.record), archive)
-    result["oracle_pairs"] = check_oracle(args.oracle, traces, archive)
+    policy = load(args.panel/"audit.json")["policy"]
+    if policy not in ("lora_ver29", "lora_ver30"):
+        raise ValueError("unrecognized policy")
+    version = int(policy.removeprefix("lora_ver"))
+    selector, archive = packaged_selector(version)
+    meta, traces, uri, result = check_training(args.panel, args.run, load(args.record), archive, policy)
+    result["oracle_pairs"] = check_oracle(args.oracle, traces, archive, policy)
     result.update(check_live(args, meta, selector, uri))
-    result.update(audit_folds(args.live/"native", args.run/"weights.json", versions=(29,)))
+    result.update(audit_folds(args.live/"native", args.run/"weights.json", versions=(version,)))
     print(json.dumps(result, indent=2, allow_nan=False))
 
 

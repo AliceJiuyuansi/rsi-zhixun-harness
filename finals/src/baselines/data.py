@@ -1,6 +1,7 @@
 """Read only explicitly supplied public training/validation data."""
 from functools import lru_cache
 import base64
+import binascii
 import hashlib
 import json
 import math
@@ -45,7 +46,7 @@ def decode_signal(inputs):
         signal = np.frombuffer(raw, "<f8").reshape(1024)
     elif inputs.keys() == {"ims_i16le_planes", "rms_relative", "rms_recent"}:
         decoder = zlib.decompressobj()
-        raw = decoder.decompress(base64.b64decode(inputs["ims_i16le_planes"], validate=True), 40961)
+        raw = decoder.decompress(binascii.a2b_base64(inputs["ims_i16le_planes"], strict_mode=True), 40961)
         if len(raw) != 40960 or not decoder.eof or decoder.unused_data:
             raise ValueError("invalid IMS waveform")
         # The two byte planes are stored separately so DEFLATE can exploit repeated high bytes.
@@ -117,6 +118,7 @@ def flatten(inputs, *, extend=False, stats=None):
             raise ValueError("model inputs must contain finite numeric features only")
     if isinstance(inputs, dict) and ("cwru_f64le" in inputs or "ims_i16le_planes" in inputs or "flight_f64le" in inputs):
         signal = decode_signal(inputs)
+        counts = inputs.get("sample_count")
         inputs = signal_features(inputs, signal)
         # Only the known decoder constructs these flat keys. Cache the schema,
         # never measurements or answers, across single-sample predictions.
@@ -136,7 +138,7 @@ def flatten(inputs, *, extend=False, stats=None):
         raise ValueError("expected 1..4096 numeric features")
     if extend:
         from signals import features
-        values.extend(features(signal, stats))
+        values.extend(features(signal, stats, counts) if signal.ndim == 2 else features(signal, stats))
     return paths, values
 
 
@@ -145,6 +147,11 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_BYTES:
         raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
     raw = path.read_bytes()
+    if (extend and projection is not None and task == "regression"
+            and expected_paths is not None and len(expected_paths) == 8):
+        import ims_v30
+        if expected_paths == ims_v30.SCHEMA:
+            return ims_v30.read(raw, projection)
     ids, features, targets = [], [], []
     seen = set()
     paths = expected_paths

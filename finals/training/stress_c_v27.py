@@ -19,7 +19,7 @@ import numpy as np
 from starter_oracle_v26 import ACTIONS, ROOT, digest, parse_actions, schedules, selected_actions
 
 VERSIONS = ("lora_ver26", "lora_ver27")
-AVAILABLE = (*VERSIONS, "lora_ver28", "lora_ver29")
+AVAILABLE = (*VERSIONS, "lora_ver28", "lora_ver29", "lora_ver30")
 SHIFTS = (-4, -2, -1, 0, 1, 2, 4)
 EPS = 1.e-7
 
@@ -64,7 +64,7 @@ def probe(state, model, x, starter, coherent=False):
         # v29 appends independent features before the validity flag.
         # The underlying flight bytes are already paired by the data digest.
         if coherent and "health" in h:
-            legs = query[:, 85:-1].reshape(len(query), 2, 67)
+            legs = query[:, 85:219].reshape(len(query), 2, 67)
             legs[:, :, 55:] += k*step
         else:
             np.testing.assert_array_equal(query[:, 85:], x[:, 85:])

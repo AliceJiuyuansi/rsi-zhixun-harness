@@ -22,7 +22,7 @@ def main():
     target = out/"finals"
     copytree(ROOT, target, ignore=ignore_patterns("dist", "__pycache__", "*.pyc"))
     for name in ("device_state.py", "health_v29.py"):
-        copyfile(target/"variants/lora_ver29_probe/src"/name, target/"src"/name)
+        copyfile(target/"variants/lora_ver29_probe/src"/name, target/package.PACKAGES["lora_ver29"]["src/"+name])
     manifest = target/"SHA256SUMS"
     line = FINAL+"  lora_ver29.zip"
     s = manifest.read_text()

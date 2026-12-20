@@ -16,7 +16,7 @@ def evaluate(root):
     panel = root/"panel"
     data = (panel/"meta.json").read_bytes()
     audit = json.loads((panel/"audit.json").read_text())
-    if sha256(data).hexdigest() != audit["sha256"] or audit["policy"] != "lora_ver29":
+    if sha256(data).hexdigest() != audit["sha256"] or audit["policy"] not in ("lora_ver29", "lora_ver30"):
         raise ValueError("panel checksum or version mismatch")
     rows = {r["id"]: r for r in json.loads(data) if r["split"] == "dev" and r["task"] == "C"}
     runs = [folder for folder in root.iterdir() if (folder/"sampler.jsonl").is_file()]
@@ -34,6 +34,7 @@ def evaluate(root):
     result = {}
     for n, name in ((3, "full_menu"), (2, "retry")):
         counts, errors = Counter(), []
+        counterfactuals = []
         for key, row in rows.items():
             choice = calls[key]
             if (row["prompt"] != choice["prompt"] or choice["model"] != weights["uri"]
@@ -44,12 +45,24 @@ def evaluate(root):
                 continue
             counts[choice["choice"]] += 1
             errors.append([row["effective"][k] for k in (choice["choice"], row["label"], "A8")])
+            if n == 3 and audit["policy"] == "lora_ver30":
+                # Match the deployed, post-veto outcomes for every one of
+                # the legal fixed actions to this exact decision state.
+                risk = row["effective"]
+                eligible = max(risk.values())-min(risk.values()) > 1.e-7
+                counterfactuals.append((choice["choice"], eligible, risk["A7"], risk["A0"], min(risk.values())))
         values = np.asarray(errors, dtype=float)
         if len(values) == 0 or not np.isfinite(values).all():
             raise ValueError("missing finite loss")
         score = np.sqrt(np.mean(values**2, axis=0))
         result[name] = dict(n=len(errors), choices=dict(counts), selected=float(score[0]),
                             label=float(score[1]), hold=float(score[2]))
+        if counterfactuals:
+            fixed = np.asarray([row[2:] for row in counterfactuals])
+            j, o, best = np.sqrt(np.mean(fixed**2, axis=0))
+            distinct = Counter(k for k, eligible, *_ in counterfactuals if eligible)
+            result[name].update(joint=float(j), offset=float(o), oracle=float(best),
+                                non_tie_choices=dict(distinct))
     signature = sha256(json.dumps(rows, sort_keys=True, allow_nan=False).encode()).hexdigest()
     return (audit["archive"], signature), folder.name, result
 

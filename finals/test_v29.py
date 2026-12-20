@@ -49,8 +49,12 @@ class DynamicReadout(TestCase):
         opts, obs = drift.menu(self.start.meta, "flight", dict(rmse=2.), [], 1, 0)
         self.assertEqual(set(opts), {*state.INITIAL, "A8"})
         names = selector.names(dict(obs, typed=True))
-        self.assertEqual({names[i] for i in opts}, {"typed", "pooled", "pulse", "range", "hold"})
-        for spec in state.INITIAL.values():
+        self.assertEqual({names[i] for i in opts}, {"typed", "pooled", "pulse", "range", "dynamic", "hold"})
+        for key, spec in state.INITIAL.items():
+            if key == "A6":
+                with self.assertRaises(ValueError):
+                    state.fit(self.start, self.train, spec)
+                continue
             child = state.fit(self.start, self.train, spec)
             with TemporaryDirectory() as folder:
                 path = Path(folder)/"model.npz"

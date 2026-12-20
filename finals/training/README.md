@@ -1,5 +1,59 @@
 # 训练和实验记录
 
+## lora_ver30
+
+[配对实验](../records/lora_ver30.md) · [B 的分批计算与耗时](../records/ims_v30.md) · [C 的辨识消融](../records/sysid_v30.md) · [三次 LoRA 微调、监督构造与在线复核](trio_v30.md)
+
+从仓库根目录开始，使用 Python 3.11、NumPy 1.26.4、官方 SDK 1.0.10。先将 DATA 指向解压的 v4 数据根目录、CHECKPOINTS 指向由官方训练代码从零训练的三套起点、LOG 指向全新的私有输出目录。均使用绝对路径。各版本在独立进程解包，不共享解码模块。
+
+```bash
+set -eu
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+cd finals
+python package.py all
+(cd dist && sha256sum -c ../SHA256SUMS)
+python check_inputs.py "$DATA" "$CHECKPOINTS"
+for f in test_*.py; do
+  case "$f" in
+    test_v5.py) python "$f" "$DATA" "$CHECKPOINTS" ;;
+    test_v6.py) python "$f" "$DATA" ;;
+    *) python "$f" ;;
+  esac
+done
+python training/health_oracle_v30.py "$DATA" > "$LOG/health.json"
+python training/bench_a25.py "$DATA" --versions lora_ver29 lora_ver30 --include-b --repeats 1 > "$LOG/bench.json"
+python training/stress_c_v27.py "$DATA" --versions 29 30 --actions A4 A6 > "$LOG/stress.json"
+python training/stress_c_v27.py "$DATA" --versions 29 30 --actions A4 A6 --coherent > "$LOG/coherent.json"
+```
+
+以下为固定动作 SDK 回放。对照两种冷启动策略，后续都优先联合更新。逐项核对配对随机种子、留出设备、窗口和父件。真实采样单独见[选择器实验](trio_v30.md)。压力测试只改变派生后的气路读数，不会重新生成 512 个分箱的原始波形。
+
+```bash
+seeds="62361 62362 270331 270332 281001 281002 281003 281004"
+fresh="290171 290172 290173 290174"
+for mode in sparse early middle late; do
+  python training/replay_c_v23.py "$DATA" "$LOG/A6-$mode" "$mode" --versions v29 v30 --actions A3 A6
+done
+for v in 29 30; do
+  act=A3
+  if [ "$v" = 30 ]; then act=A6; fi
+  python training/transfer_v22.py "$DATA" "lora_ver$v" --action "$act" --full-only > "$LOG/full-$v-$act.json"
+  for seed in $seeds $fresh; do
+    python training/robust_v21.py "$DATA" "lora_ver$v" --action "$act" --blocks --seed "$seed" > "$LOG/$act-$seed-$v.jsonl"
+  done
+done
+for seed in $seeds $fresh; do
+  python training/robust_v21.py --blocks --compare "$LOG/A3-$seed-29.jsonl" "$LOG/A6-$seed-30.jsonl" > "$LOG/A6-$seed-pair.json"
+done
+python training/summary_c_v27.py "$LOG" --versions 29 30 --pairs A3:A6 --seeds $seeds > "$LOG/primary.json"
+python training/summary_c_v27.py "$LOG" --versions 29 30 --pairs A3:A6 --seeds $fresh > "$LOG/fresh.json"
+```
+
+第一版融合与首两次重训使用独立的对照包。在仓库外选择一个不存在的绝对路径 CONTROL，运行 `python training/rebuild_rc1_v30.py "$CONTROL"`，然后进入 `"$CONTROL/finals"` 复核。辨识消融与发布模型的冷启动门控不同，详见[消融说明](../records/sysid_v30.md)。第三次训练使用发布包。
+
 ## lora_ver29
 
 [实验报告](../records/lora_ver29.md)汇总模型表现。三份训练记录分别对应[初次训练](../records/lv29-abc-pulse-r16-e5-s2929.md)、[重采样训练](../records/lv29-abc-joint-r16-e4-s3929.md)和[强化重试样本的训练](../records/lv29-abc-retry-r16-e5-s2929.md)。以下命令从仓库根目录开始，使用 Python 3.11、NumPy 1.26.4 和官方 SDK 1.0.10。DATA 指向解压后的 v4 数据目录，CHECKPOINTS 指向从零训练的三个起点检查点目录，LOG 是新的私有输出目录。使用绝对路径。历史测试脚本分别在独立进程中运行。

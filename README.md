@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver29**。C 从飞行爬升和下降过程估计健康状态，独立验收短期预测和长期退化模型。A、B 的训练和预测逻辑保持原样。见[对照实验](finals/records/lora_ver29.md)和[新 LoRA 训练记录](finals/records/lv29-abc-bridge-r16-e5-s2929.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver30**。B 分批提取振动特征，C 在单次飞行内估计气路动态响应，三任务共享重新训练的 LoRA。A 的工业模型沿用 ver29。见[对照实验](finals/records/lora_ver30.md)和[选择器训练记录](finals/records/lv30-abc-focus-r16-e5-s3030.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

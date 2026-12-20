@@ -4,7 +4,7 @@ import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
 
-WIDTH = {"A": 96, "B": 128, "C": 202}
+WIDTH = {"A": 96, "B": 128, "C": 238}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
     "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
@@ -12,12 +12,13 @@ PLANS = {
     "C": {"A0": {"method": "offset"}, "A7": {"family": "typed", "risk": "adaptive"},
           "A5": {"family": "typed", "risk": "pooled"},
           "A3": {"family": "typed", "risk": "pooled", "sensor": "pulse"},
+          "A6": {"family": "typed", "risk": "pooled", "sensor": "pulse", "dynamic": True},
           "A4": {"family": "typed", "risk": "adaptive", "sensor": "range"}},
 }
 METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "气路磨损与设备寿命反演"}
 
 
-def features(signal, stats):
+def features(signal, stats, counts=None):
     if signal.ndim == 1:
         x = signal - signal.mean()
         power = np.abs(np.fft.rfft(x)[1:]) ** 2
@@ -28,7 +29,7 @@ def features(signal, stats):
             energy = power.reshape(128, -1).sum(1)
         return np.log(energy + 1e-12)
     from flight import observe as c_features
-    return c_features(signal, stats)
+    return c_features(signal, stats, counts)
 
 
 def splits(meta, data, state):

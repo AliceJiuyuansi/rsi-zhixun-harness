@@ -29,6 +29,10 @@ class StarterExpert(TestCase):
         expected = np.mean([np.mean(start[g[y[g] >= .75*max(y[g])]]) for g in state.sections(y)])
         self.assertAlmostEqual(self.h["healthy_mlp"], expected)
         for action in state.INITIAL.values():
+            if action.get("dynamic"):
+                with self.assertRaises(ValueError):
+                    state.fit(self.base, self.tr, action)
+                continue
             m = state.fit(self.base, self.tr, action)
             batch = m.predict(self.raw)
             single = [m.predict(row[None])[0] for row in self.raw]
