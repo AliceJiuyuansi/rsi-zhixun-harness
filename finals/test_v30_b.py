@@ -51,7 +51,7 @@ class TiledIMS(unittest.TestCase):
         state = dict(model=object(), digest=sha256(prev),
                      lookup=dict(zip(self.keys[:9], self.features[:9, :2])))
         self.assertEqual(len(ims_v30._prefix(self.file, state["lookup"], state["digest"])[0]), 9)
-        with patch("drift.project", side_effect=lambda model, x: x[:, :2]) as project:
+        with patch("drift.project", side_effect=lambda model, x, *, serving=False: x[:, :2]) as project:
             outcome = ims_v30.read(self.file, state)
             self.assertEqual(outcome["cache_hits"], 9)
             np.testing.assert_array_equal(project.call_args.args[1], self.features[9:])

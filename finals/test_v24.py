@@ -83,7 +83,7 @@ class DeviceClock(TestCase):
         raw = np.tile([1., .6, 60., 480., 550., 900., 1100., 980., 1., 8., 1.,
                        12., 90., 100., 15., 2000., 8100., 1.], (512, 1))
         features = signals.features(raw, stats)
-        self.assertEqual(features.shape, (238,))
+        self.assertEqual(features.shape, (239,))
         self.assertEqual(features[-1], 1.)
         self.assertEqual(stats["xy"].shape, (55, 12))
         raw[:, 11] = 6.

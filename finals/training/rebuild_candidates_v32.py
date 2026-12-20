@@ -27,11 +27,14 @@ def main():
         raise ValueError("choose a fresh directory outside the repository")
     target = out/"finals"
     copytree(ROOT, target, ignore=ignore_patterns("dist", "__pycache__", "*.pyc"))
+    # In later releases the ver32 inputs live in the archive map. Patch
+    # that private copy, leaving all current and archived sources intact.
+    targets = package.PACKAGES["lora_ver32"]
     for source in ("src/device_state.py", "src/lifetime_v32.py"):
-        copyfile(target/"variants/lora_ver32-rc8"/source, target/source)
+        copyfile(target/"variants/lora_ver32-rc8"/source, target/targets[source])
     if args.candidate == "rc7":
         source = "src/baselines/data.py"
-        copyfile(target/"variants/lora_ver31"/source, target/source)
+        copyfile(target/"variants/lora_ver31"/source, target/targets[source])
     manifest = target/"SHA256SUMS"
     line = FINAL+"  lora_ver32.zip"
     s = manifest.read_text()

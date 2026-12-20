@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver32](records/lora_ver32.md)。C 增加条件寿命估计、动态模型延续和末端速率校准，推理采用[模型蒸馏与按需计算](records/distill_v32.md)。A 工业模型不变，B 仅做[等值加速](records/b_speed_v32.md)。见[训练和复现](training/README.md#lora_ver32)。
+当前发布 [lora_ver33](records/lora_ver33.md)。只改 C，增加无新增标签时的压比与动态响应估计。逐条预测与候选验收采用相同的数值路径。继续使用[上一版的 LoRA](records/lv32-abc-frontier-r16-e5-s3030.md)。见[回放与复现](training/README.md#lora_ver33)。
 
 ## 现场赛目录速查
 
@@ -17,6 +17,8 @@
 现场赛开发从 `finals/` 进入。仓库根目录另有选拔赛源码和交付资料。查旧版时先按[版本名](#选择版本)定位报告，再按报告中的微调编号核对训练记录。数据、SDK、模型、原始日志、权重路径和认证信息保存在仓库之外。
 
 ## 历史发布与实验
+
+[lora_ver32](records/lora_ver32.md) 引入条件寿命、动态延续、按需计算与蒸馏。该版旧回放的批量教师复核漏检了逐条预测的数值误拒，比较更新效果时请优先阅读 [ver33 对照](records/lora_ver33.md)。
 
 [lora_ver31](records/lora_ver31.md) 重构 B 的退化速率、历史工况记忆和跨阶段验收。
 
@@ -78,6 +80,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver33` | C 跨传感器冷启动与逐条验收校正，沿用 ver32 选择器 |
 | `lora_ver32` | C 条件寿命、临时动态延续、末端校准与学生模型，B 等值加速，重新训练 LoRA |
 | `lora_ver31` | B 联合估计寿命下降速度和频谱相似度，逐批验收，重新训练选择器 |
 | `lora_ver30` | B 分批读取振动数据，C 引入工况校准和滞后响应模型，三次独立微调选择器 |
@@ -142,7 +145,8 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver32
+python finals/package.py lora_ver33
+python finals/test_v33.py
 python finals/test_v32.py
 python finals/test_distill_v32.py
 python finals/test_b_speed_v32.py

@@ -1,5 +1,46 @@
 # 训练和实验记录
 
+## lora_ver33
+
+[实验与边界](../records/lora_ver33.md) · [沿用的 LoRA 训练记录](../records/lv32-abc-frontier-r16-e5-s3030.md)
+
+在 finals 下使用 Python 3.11、NumPy 1.26.4、contest-harness 1.0.10。DATA 为公开 v4 数据根目录，CHECKPOINTS 为按官方配置从零训练的起点目录，OUT 为仓库外的新目录。下面的固定动作实验不调用云服务。
+
+```bash
+set -eu
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$OUT"
+python package.py all
+(cd dist && sha256sum -c ../SHA256SUMS)
+python check_inputs.py "$DATA" "$CHECKPOINTS"
+python test_v33.py
+python training/cold_v33.py "$DATA" > "$OUT/cold.json"
+python training/verify_host_v33.py "$DATA" "$OUT/host" --workers 3
+python training/bench_random_v32.py "$DATA" "$OUT/pairs" --workers 3 --baseline v32 --challenger v33
+python training/bench_random_v32.py "$DATA" "$OUT/reference" --workers 3 --challenger v33
+```
+
+逐条复核实验同时跑旧版教师复核、旧版逐条复核、新版逐条复核。三组均先选 lifetime，再选 carry，重试时若可用则优先 offset。随机窗口按原六个种子，固定首次 lifetime 和更新 carry，动作不可用时保留父模型。单独回放旧包时设置 `RSI_REPLAY_V32_C_ONLINE=1` 可重现真实逐条复核。重现历史训练实验时，使用对应标签的工作树与原始说明。
+
+实采样复核需已有的 ver32 持久化权重回执和授权的 PyTRiO 环境。以下命令会调用付费服务。WEIGHTS 为私有 weights.json，TOK 为分词器目录，PT 为安装 PyTRiO 的 Python 路径。
+
+```bash
+for kind in native brief early middle late; do
+    mode=$kind
+    flags=--native
+    case "$kind" in
+        native) mode=sparse ;;
+        brief) mode=sparse; flags="" ;;
+    esac
+    for i in 0 1 2 3; do
+        python training/brief_sdk_v21.py "$DATA" "$OUT/$kind/v33-$i" "$WEIGHTS" "$TOK" "$PT" v33 --device "$i" --schedule "$mode" $flags --execute
+    done
+    python training/audit_folds_v22.py "$OUT/$kind" "$WEIGHTS" --versions 33 > "$OUT/$kind.json"
+done
+python training/live_ab_v25.py "$DATA" "$OUT/ab" "$WEIGHTS" "$TOK" "$PT" --version 33 --execute
+```
+
 ## lora_ver32
 
 [实验报告](../records/lora_ver32.md) · [LoRA 训练与逐轮回放](trio_v32.md) · [C 的蒸馏与计算](../records/distill_v32.md) · [B 的无损计算](../records/b_speed_v32.md)

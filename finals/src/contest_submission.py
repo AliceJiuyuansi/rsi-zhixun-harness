@@ -407,6 +407,8 @@ class Session:
         ):
             return self.finish("host_veto", "平台主指标无效")
         self.report["host_metric"] = value
+        if self.meta["profile"] == "C" and value is not None:
+            self.report["host_abs_delta"] = abs(value-result["value"])
         if "review" in result and (value is None or not math.isclose(
                 value, result["value"], rel_tol=1e-5, abs_tol=1e-5)):
             return self.finish("host_veto", "增量候选总误差未通过平台复核")

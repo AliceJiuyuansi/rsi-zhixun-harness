@@ -16,6 +16,7 @@ import cold_v28
 import health_v29
 import response_v30
 import lifetime_v32 as life
+import innovation_v33 as innovation
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -25,6 +26,8 @@ WIDTH = 17
 
 
 def projection_width(head):
+    if "innovation" in head:
+        return WIDTH+1
     return WIDTH if "sysid" in head else 14 if "health" in head else 11
 
 
@@ -39,7 +42,7 @@ def fit(parent, train, spec):
         h = child.meta["signal_v5"]
         z = core._flight(h, x)-h["mean"]
         groups = [g for g in sections(y) if len(g) >= 12 and np.ptp(y[g]) > 0.]
-        h.update(transfer=30 if x.shape[1] == 256 else 29, spec=spec, thermal=thermal.fit_type(h, z))
+        h.update(transfer=30 if x.shape[1] in (256, 257) else 29, spec=spec, thermal=thermal.fit_type(h, z))
         h.update(device_prior.fit(h, z, groups))
         # The official starter stays frozen. Give each trajectory a single
         # vote in its healthy reference, regardless of the number of flights.
@@ -55,15 +58,17 @@ def fit(parent, train, spec):
                 knots.append(float(wear[last]))
                 labels.append(float(y[last]))
         if spec.get("dynamic"):
-            if x.shape[1] != 256:
+            if x.shape[1] not in (256, 257):
                 raise ValueError("missing flight dynamics")
             h["sysid"] = response_v30.fit(train, groups)
-        if x.shape[1] in (220, 256):
+        if x.shape[1] in (220, 256, 257):
             # Pin the feature layout of the released directional estimator.
             prior = TrainingSplit(train, x=np.column_stack((x[:, :219], x[:, -1])))
             h["health"] = health_v29.fit(h, prior, groups)
         if spec.get("dynamic"):
             h["life"] = life.fit(h, train, groups)
+            if spec.get("lifetime") and x.shape[1] == 257:
+                h["innovation"] = innovation.fit(h, train, groups)
         if "sysid" in h:
             import distill_v32
             h["student"] = distill_v32.fit(child, train, groups)
@@ -121,7 +126,9 @@ def _profile(h, x, p, z, cold, novelty, vote):
         return base
     profile = np.column_stack((base, health_v29.project(h, x[:, 85:219]), launch))
     if "sysid" in h:
-        return response_v30.extend(h, profile, x)
+        profile = response_v30.extend(h, profile, x)
+        if "innovation" in h:
+            profile = np.column_stack((profile, innovation.correction(h, profile, x)))
     return profile
 
 
@@ -131,7 +138,7 @@ def predict(h, p):
     # Never feed the transient correction into the limit fit or long clock.
     if "posterior" not in h:
         if "health" in h:
-            return life.cold(h, p)
+            return innovation.cold(h, p, life.cold(h, p))
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
@@ -203,7 +210,7 @@ def evidence(parent, train):
         raise ValueError("training data required")
     if not train.get("projected"):
         info = core.evidence(parent, train)
-        if train["x"].shape[1] in (220, 256):
+        if train["x"].shape[1] in (220, 256, 257):
             legs = train["x"][:, 85:219].reshape(-1, 2, 67)
             contrast = np.abs(legs[:, 0, 55:]-legs[:, 1, 55:]).mean(1)
             info.extend(float(t) for t in np.quantile(contrast, [.5, .9]))

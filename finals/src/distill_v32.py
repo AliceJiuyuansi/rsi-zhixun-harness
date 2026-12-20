@@ -106,6 +106,26 @@ def _state(model, h, x, exact):
     return p, z, risk, result is not None
 
 
+def validation(model, x):
+    """Cache the deployed estimator's immutable features for validation only.
+
+    Reuse the single-flight confidence decision. Keep all dynamic columns
+    so a later checkpoint can activate a different subset of the curves.
+    All fitting and evidence still use the exact training projection.
+    """
+    import device_state as fleet
+    h = model.meta["signal_v5"]
+    rows = []
+    for row in x:
+        values = row[None]
+        if row[-1] <= 0.:
+            rows.append(fleet.project(model, values)[0])
+            continue
+        p, z, risk, _ = _state(model, h, values, exact=False)
+        rows.append(fleet._profile(h, values, p, z, *risk)[0])
+    return np.asarray(rows)
+
+
 def predict(model, inputs, *, exact=False, audit=None):
     """Predict one flight using the same decoder, safety checks and readout."""
     import device_state as fleet
@@ -119,7 +139,7 @@ def predict(model, inputs, *, exact=False, audit=None):
         raise ValueError("prediction feature schema differs from checkpoint")
     count = inputs["sample_count"]
     deferred = {}
-    x = np.empty((1, 256))
+    x = np.empty((1, 257))
     x[0, :18] = [baseline[k] for k in names]
     x[0, 18:] = flight.observe(signal, counts=count, deferred=deferred)
     if not deferred:
@@ -131,11 +151,17 @@ def predict(model, inputs, *, exact=False, audit=None):
     profile = fleet._profile(prior, x, p, z, *risk)
     active = ((False, False, False) if "posterior" in h and not h.get("carry")
               else sysid.active(h, profile[0]))
-    p = np.zeros((1, 17))
+    cold = "innovation" in h and "posterior" not in h
+    if cold:
+        active = fleet.innovation.active(profile, active)
+    p = np.zeros((1, fleet.projection_width(h)))
     p[:, :14] = profile
     if any(active):
         dynamics = sysid.observe(signal, count, **deferred, active=active)
-        p[:, 14:] = sysid.predict(h["sysid"], dynamics[None])
+        p[:, 14:17] = sysid.predict(h["sysid"], dynamics[None])
+        x[0, 219:255] = dynamics
+    if cold:
+        p[:, 17] = fleet.innovation.correction(h, p, x)
     if audit is not None:
         audit.update(student=used, curves=int(sum(active)))
     return float(fleet.predict(h, p)[0])

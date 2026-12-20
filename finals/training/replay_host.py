@@ -1,6 +1,8 @@
 """Local workspace-v2 host for contract tests. Never copied into the submission."""
 import base64
 import hashlib
+import io
+import math
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,41 @@ import contest_submission
 
 def digest(data):
     return 'sha256:' + hashlib.sha256(data).hexdigest()
+
+
+def online_c_host():
+    """Use the decision version imported by the extracted submission, not the sampler name."""
+    version = getattr(getattr(contest_submission, "d", None), "VERSION", "")
+    release = version.removeprefix("lora_ver")
+    if version == "lora_ver32":
+        # Reproduce both the historic teacher-only replay and the actual veto.
+        return os.environ.get("RSI_REPLAY_V32_C_ONLINE") == "1"
+    return version.startswith("lora_ver") and release.isdecimal() and int(release) >= 33
+
+
+def c_candidate_score(folder, validation):
+    """Measure the submitted single-flight predictor, including any approximation."""
+    from contest_harness.predict import serve_predictions
+
+    labels = []
+
+    def requests():
+        with Path(validation).open(encoding="utf-8") as rows:
+            for row in rows:
+                sample = json.loads(row)
+                labels.append(float(sample["answer"]))
+                yield json.dumps({"task": "regression", "inputs": sample["inputs"]},
+                                 allow_nan=False) + "\n"
+
+    stream = io.StringIO()
+    with patch("contest_harness.predict.model_dir", return_value=folder):
+        serve_predictions(contest_submission.predict, requests(), stream)
+    values = [json.loads(line)["outputs"]["value"] for line in stream.getvalue().splitlines()]
+    if not labels or len(values) != len(labels) or not all(map(math.isfinite, values)):
+        raise ValueError("incomplete or invalid C validation predictions")
+    error = [p-y for p, y in zip(values, labels)]
+    return {"rmse": math.sqrt(math.fsum(e*e for e in error)/len(error)),
+            "mae": math.fsum(map(abs, error))/len(error)}
 
 
 class LocalRun:
@@ -120,9 +157,12 @@ class LocalRun:
             folder, _ = self.uploads[frame['upload_id']]
             name, = frame['artifact']['checkpoint_paths']
             path = folder / name
-            child = Model.load(path)
-            val = read_dataset(self.validation, child.meta['task'], child.meta['classes'], child.meta['paths'], extend=True)
-            score = metrics(child, val)
+            if self.key == "C" and online_c_host():
+                score = c_candidate_score(folder, self.validation)
+            else:
+                child = Model.load(path)
+                val = read_dataset(self.validation, child.meta['task'], child.meta['classes'], child.meta['paths'], extend=True)
+                score = metrics(child, val)
             aid = f'local-candidate-{self.index}-{len(self.candidates)}'
             self.parents[aid] = path
             reply.update(artifact_id=aid, summary={'metrics': score} if self.summary_override is None else self.summary_override)

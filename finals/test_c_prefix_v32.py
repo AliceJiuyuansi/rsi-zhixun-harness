@@ -47,7 +47,7 @@ class FlightPrefix(unittest.TestCase):
         self.file.write_bytes(raw)
         state = dict(model=object(), lookup=self.old,
                      digest=data.sha256(self.prefix if prefix is None else prefix))
-        with patch.object(drift, "project", side_effect=lambda model, x: x[:, :2]), \
+        with patch.object(drift, "project", side_effect=lambda model, x, *, serving=False: x[:, :2]), \
                 patch.object(data, "decode_signal", wraps=data.decode_signal) as decode:
             result = data.read_dataset(self.file, "regression", [], self.paths,
                                        extend=True, projection=state)

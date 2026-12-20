@@ -200,11 +200,14 @@ def _thermal_blend(thermal, signature, prior, initial, mix):
     return estimate + (negative+transition)*np.minimum(initial-estimate, 0)
 
 
-def project(model, x):
+def project(model, x, *, serving=False):
     """Frozen reference and signature, plus a cold-only forecast for C fusion."""
     head, task = model.meta["signal_v5"], model.meta["profile"]
     if task == "C" and head.get("transfer") in (29, 30):
         import device_state
+        if serving and head.get("student"):
+            import distill_v32
+            return distill_v32.validation(model, x)
         return device_state.project(model, x)
     if task == "C" and head.get("transfer") == 24:
         import life_state
@@ -368,7 +371,7 @@ def splits(model, data, state):
             from bearing_v31 import WIDTH as width
             releases = {}
         old, prior, digest = _lookup(file, anchor, width, releases)
-        projection = dict(lookup=old, model=model if anchor else None, digest=digest, width=width)
+        projection = dict(lookup=old, model=model if anchor else None, digest=digest, width=width, serving=name=="validation")
         split = read_dataset(path, *args, extend=True, stats=fit_stats, projection=projection)
         keys = projection["keys"]
         if not old or not any(k in old for k in keys):
@@ -402,7 +405,8 @@ def save_projection(selected, splits):
     anchor = selected.meta.get("signal_v5", {}).get("anchor")
     if anchor:
         for split in splits:
-            values = split["x"] if split["projected"] else project(selected, split["x"])
+            values = split["x"] if split["projected"] else project(
+                selected, split["x"], serving=not isinstance(split, TrainingSplit))
             aux = {}
             if selected.meta["signal_v5"].get("bearing"):
                 train = isinstance(split, TrainingSplit)

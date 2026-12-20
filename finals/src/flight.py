@@ -19,7 +19,7 @@ def observe(raw, stats=None, counts=None, *, deferred=None):
             or np.any(t24 <= t) or np.any(t30 <= t24)):
         # An invalid gas path cannot update the clock. Use the incoming
         # CPU network for this flight, with a separate validity indicator.
-        return np.zeros(202 + sysid_v30.WIDTH)
+        return np.zeros(203 + sysid_v30.WIDTH)
     theta = np.sqrt(t/518.67)
     inputs = [(fan/theta-2050.)/300., (mach-.58)/.12, (t-480.)/24.,
               np.log(p/8.), (angle-65.)/15.]
@@ -36,10 +36,13 @@ def observe(raw, stats=None, counts=None, *, deferred=None):
     x, y = design.mean(0), response.mean(0)
     import health_v29
     legs = health_v29.observe(s, design, response)
+    pressure = np.log(s[:, 8]/p)
+    bypass = pressure.mean()
     if stats is not None:
         # Keep the uncentered matrices for the single-flight intercept.
         dx, dy = design-x, response-y
-        for name, value in (("xx", dx.T @ dx), ("xy", dx.T @ dy)):
+        for name, value in (("xx", dx.T @ dx), ("xy", dx.T @ dy),
+                            ("bypass_rhs", dx.T @ (pressure-bypass))):
             if name in stats:
                 stats[name] += value
             else:
@@ -48,5 +51,5 @@ def observe(raw, stats=None, counts=None, *, deferred=None):
         # Prediction evaluates the frozen state first to determine which
         # equilibrium regressions have nonzero coefficients on this flight.
         deferred.update(design=design, response=response)
-        return np.r_[x, y, legs, np.zeros(sysid_v30.WIDTH), 1.]
-    return np.r_[x, y, legs, sysid_v30.observe(s, counts, design, response), 1.]
+        return np.r_[x, y, legs, np.zeros(sysid_v30.WIDTH), bypass, 1.]
+    return np.r_[x, y, legs, sysid_v30.observe(s, counts, design, response), bypass, 1.]

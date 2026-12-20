@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver32**。C 估计剩余寿命比例和不确定性，在首次更新后独立审核动态预测。轻量学生根据置信度回退到完整计算。B 复用频谱计算缓冲区，A 工业模型保持原有逻辑。见[实验报告](finals/records/lora_ver32.md)与[共享选择器训练](finals/training/trio_v32.md)。
+当前版本为 **lora_ver33**。C 使用单次飞行的工况校正压比和动态响应改善陌生设备的首次寿命估计。候选验收与部署使用同一套蒸馏和回退逻辑。A、B 和选择器沿用上一版。见[实验报告](finals/records/lora_ver33.md)与[训练记录](finals/records/lv32-abc-frontier-r16-e5-s3030.md)。
 
 ## 前期比赛记录
 

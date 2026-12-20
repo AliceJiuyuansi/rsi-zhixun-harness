@@ -8,14 +8,14 @@ def fit(train, groups):
     if not isinstance(train, TrainingSplit) or train.get("projected"):
         raise ValueError("initial training rows required")
     import sysid_v30
-    return sysid_v30.fit(train["x"][:, 219:-1], train["y"], groups)
+    return sysid_v30.fit(train["x"][:, 219:255], train["y"], groups)
 
 
 def extend(h, p, x):
     import sysid_v30
-    if x.shape[1] != 220+sysid_v30.WIDTH:
+    if x.shape[1] not in (220+sysid_v30.WIDTH, 221+sysid_v30.WIDTH):
         raise ValueError("missing dynamic state")
-    extra = sysid_v30.predict(h["sysid"], x[:, 219:-1])
+    extra = sysid_v30.predict(h["sysid"], x[:, 219:255])
     if extra.shape != (len(p), 3) or not np.isfinite(extra).all():
         raise ValueError("invalid dynamic readout")
     return np.column_stack((p, extra))

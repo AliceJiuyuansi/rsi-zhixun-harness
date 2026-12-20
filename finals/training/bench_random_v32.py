@@ -21,7 +21,8 @@ from replay_c_v23 import choose, read
 
 FIRST = (32117, 32147, 32189)
 SECOND = (741803, 1269971, 5689223)
-ACTIONS = {"v31": "A6", "v32": "A1"}
+BASELINE, CHALLENGER = "v31", "v32"
+ACTIONS = {BASELINE: "A6", CHALLENGER: "A1"}
 
 
 def digest(raw):
@@ -136,8 +137,8 @@ def summary(pairs):
         result[v] = dict(stages=stages.tolist(), worst_stage=float(stages.max()),
                          worst_window=float(errors.max()), rmse=float(np.sqrt((errors**2).mean())),
                          final=float(np.sqrt(np.mean([r[v]["final"]**2 for r in pairs]))))
-    result["improved"] = sum(r["v32"]["rmse"] < r["v31"]["rmse"]-1.e-7 for r in pairs)
-    result["worsened"] = sum(r["v32"]["rmse"] > r["v31"]["rmse"]+1.e-7 for r in pairs)
+    result["improved"] = sum(r[CHALLENGER]["rmse"] < r[BASELINE]["rmse"]-1.e-7 for r in pairs)
+    result["worsened"] = sum(r[CHALLENGER]["rmse"] > r[BASELINE]["rmse"]+1.e-7 for r in pairs)
     return result
 
 
@@ -148,7 +149,8 @@ def run(args):
 
     def launch(job):
         index, version = job
-        cmd = [sys.executable, "-B", __file__, args.data, args.output, "--worker", str(index), version]
+        cmd = [sys.executable, "-B", __file__, args.data, args.output,
+               "--baseline", BASELINE, "--challenger", CHALLENGER, "--worker", str(index), version]
         path = folder(args.output, manifest["jobs"][index], version).with_suffix(".log")
         with path.open("x") as log:
             subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -173,7 +175,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--workers", type=int, choices=range(1, 9), default=1)
     parser.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
+    parser.add_argument("--baseline", choices=("v31", "v32"), default="v31")
+    parser.add_argument("--challenger", choices=("v32", "v33"), default="v32")
     args = parser.parse_args()
+    BASELINE, CHALLENGER = args.baseline, args.challenger
+    if BASELINE == CHALLENGER:
+        parser.error("baseline and challenger must differ")
+    if BASELINE == "v32":
+        os.environ["RSI_REPLAY_V32_C_ONLINE"] = "1"
+    ACTIONS = {BASELINE: "A6" if BASELINE == "v31" else "A1", CHALLENGER: "A1"}
     worker(args) if args.worker else run(args)

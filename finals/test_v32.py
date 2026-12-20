@@ -24,7 +24,7 @@ class Lifetime(TestCase):
     def test_evidence_and_actions(self):
         self.assertEqual(len(state.evidence(self.parent, self.batch)), 16)
         self.assertEqual(state.evidence(self.parent, self.batch)[-1], 1)
-        self.assertEqual(life.audit(self.head, self.batch)["pair"], [31, 32])
+        self.assertEqual(life.audit(self.head, self.batch)["pair"], [32, 33])
         with self.assertRaises(ValueError):
             life.audit(self.head, dict(self.batch))
         with self.assertRaises(ValueError):

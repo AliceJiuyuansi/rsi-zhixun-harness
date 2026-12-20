@@ -4,7 +4,7 @@ import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
 
-WIDTH = {"A": 96, "B": 128, "C": 238}
+WIDTH = {"A": 96, "B": 128, "C": 239}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
     "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
@@ -144,6 +144,11 @@ def measure(model, val):
         import drift
         return drift.measure(model, val)
     data = inputs(model.meta, val)
+    if model.meta.get("signal_v5", {}).get("student"):
+        import drift
+        serving = drift.project(model, data["x"], serving=True)
+        mask = val.get("new", np.zeros(len(data["y"]), dtype=bool))
+        return drift.measure(model, dict(val, x=serving, new=mask, projected=True))
     result = score(model, data)
     if "macro_f1" in result:
         result["worst_loss"] = 1 - min(v["recall"] for v in result["by_label"].values() if v["n"])

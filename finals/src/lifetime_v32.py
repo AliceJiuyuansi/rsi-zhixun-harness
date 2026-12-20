@@ -212,9 +212,11 @@ def audit(h, train):
         raise ValueError("cold training release required")
     use = train["new"] & (train["x"][:, 6] > 0.)
     p, y = train["x"][use], train["y"][use]
-    reference, actual = response_v30.cold(h, p), cold(h, p)
+    import innovation_v33
+    reference = cold(h, p)
+    actual = innovation_v33.cold(h, p, reference)
     change = actual-reference
-    return dict(pair=[31, 32], action=["dynamic", "lifetime"], n=len(y),
+    return dict(pair=[32, 33], action=["lifetime", "innovation"], n=len(y),
                 active=int(np.sum(abs(change) > 1.e-7)),
                 mean_change=float(change.mean()),
                 bias=[float(np.mean(z-y)) for z in (reference, actual)],

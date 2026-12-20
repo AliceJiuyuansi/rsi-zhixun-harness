@@ -12,7 +12,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v32": {"B":"A2", "C":"A1"},
+POLICIES = {"v33": {"B":"A2", "C":"A1"},
+            "v32": {"B":"A2", "C":"A1"},
             "v31": {"B":"A2", "C":"A7"},
             "v30": {"B":"A2", "C":"A7"},
             "v29": {"B":"A2", "C":"A7"},
@@ -85,7 +86,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -156,12 +157,12 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
-            if policy == "v32" and task == "C":
+            if policy in ("v32", "v33") and task == "C":
                 return next(k for k in ("lifetime", "dynamic", "typed", "carry", "joint", "offset", "hold") if k in menu)
             if policy in ("v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31") and task == "C":
                 return next(k for k in ("typed", "pooled", "population", "guarded", "joint", "offset", "hold") if k in menu)
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -169,7 +170,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))
@@ -190,11 +191,13 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                 rec = host.step(callback or choose)["configuration"]
                 cpu = time.process_time()-start
                 assert len(host.queries) == 1 and len(host.candidates) <= 1 and rec["state_saved"]
-                assert rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold",
+                # Historical v32 can veto a valid candidate due to differing
+                # teacher and serving RMSE. A veto on v33 is a regression.
+                assert (policy == "v32" and task == "C" and rec["outcome"] == "host_veto") or rec["outcome"] in {"adopt", "hold", "worst_hold", "duplicate_hold", "drift_hold",
                                           "active_hold", "forward_hold", "invalid_hold"}
                 if index and not retry and policy != "v5":
                     expected = len(last)-len(last[::5]) if anchored else 0
-                    if policy in ("v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32") and task == "C" and anchored:
+                    if policy in ("v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33") and task == "C" and anchored:
                         # Count all outstanding training releases since adoption.
                         expected = sum(len(g)-len(g[::5]) for g in chunks[last_adopted:index])
                     assert rec["new_train"] == expected
@@ -206,7 +209,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
             future = work/"next.jsonl"
             future.write_bytes(b"".join(holdout[i] for i in block))
             selected = Model.load(host.parent)
-            if task == "C" and (policy == "v32" or (online_v31 and policy == "v31")):
+            if task == "C" and (policy in ("v32", "v33") or (online_v31 and policy == "v31")):
                 result = online_c(future, selected, host.parent, output, index+1)
             else:
                 result = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
@@ -215,7 +218,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         if callback is not None:
             future.write_bytes(b"".join(holdout))
             selected = Model.load(host.parent)
-            if task == "C" and (policy == "v32" or (online_v31 and policy == "v31")):
+            if task == "C" and (policy in ("v32", "v33") or (online_v31 and policy == "v31")):
                 final = online_c(future, selected, host.parent, output, "last")
             else:
                 final = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))

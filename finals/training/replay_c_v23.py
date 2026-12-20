@@ -77,7 +77,7 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("schedule", choices=("sparse", "early", "middle", "late"))
-    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"), default=("v22", "v23"))
+    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33"), default=("v22", "v23"))
     fixed = cli.add_mutually_exclusive_group()
     fixed.add_argument("--action", choices=COLD, help="One fixed cold choice for all releases, then joint.")
     fixed.add_argument("--actions", choices=COLD, nargs="+",
@@ -90,12 +90,12 @@ if __name__ == "__main__":
     args.actions = args.actions or [args.action]*len(versions)
     if len(set(versions)) != len(versions):
         cli.error("duplicate version")
-    if any(a == "A1" and v != "v32" for v, a in zip(versions, args.actions)):
-        cli.error("lifetime requires v32")
-    if any(a == "A6" and v not in ("v30", "v31", "v32") for v, a in zip(versions, args.actions)):
+    if any(a == "A1" and v not in ("v32", "v33") for v, a in zip(versions, args.actions)):
+        cli.error("lifetime requires v32 or newer")
+    if any(a == "A6" and v not in ("v30", "v31", "v32", "v33") for v, a in zip(versions, args.actions)):
         cli.error("dynamic requires v30")
-    if any(a in ("A3", "A4") and v not in ("v29", "v30", "v31", "v32") for v, a in zip(versions, args.actions)):
+    if any(a in ("A3", "A4") and v not in ("v29", "v30", "v31", "v32", "v33") for v, a in zip(versions, args.actions)):
         cli.error("pulse and range require v29 or newer")
-    if any(args.actions) and not set(versions) <= {"v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32"}:
+    if any(args.actions) and not set(versions) <= {"v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33"}:
         cli.error("--action requires --versions v25 or later")
     run(args)

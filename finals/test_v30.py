@@ -26,7 +26,7 @@ class SystemIdentification(TestCase):
         stats = {}
         names, train = flatten(row, extend=True, stats=stats)
         self.assertEqual(len(names), 18)
-        self.assertEqual(len(train), 256)
+        self.assertEqual(len(train), 257)
         self.assertEqual(stats["xx"].shape, (55, 55))
         self.assertEqual(stats["xy"].shape, (55, 12))
         self.assertEqual(train, flatten(row, extend=True)[1])

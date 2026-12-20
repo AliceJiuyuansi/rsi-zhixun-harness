@@ -263,7 +263,7 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         # order and the exact previous values for every cache hit.
         import drift
         batch = np.asarray([features[i] for i in missing], dtype=np.float64)
-        for i, row in zip(missing, drift.project(projection["model"], batch), strict=True):
+        for i, row in zip(missing, drift.project(projection["model"], batch, serving=projection.get("serving", False)), strict=True):
             features[i] = row
     matrix = np.asarray(features, dtype=np.float64)
     if projected:
