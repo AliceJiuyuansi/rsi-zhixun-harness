@@ -1,5 +1,51 @@
 # 训练和实验记录
 
+## lora_ver28
+
+[冷启动高估与更新验收对照](../records/lora_ver28.md)比较 ver27、ver28 两个发布包。沿用 [ver25 的微调权重](../records/lv25-abc-types-r16-e5-s2525.md)。配对回放采用固定动作回复，不调用在线服务。先分别选 A5、A7，之后优先选联合更新，不可用时保留父模型。每个版本自行拟合和验收。
+
+从仓库根目录运行。使用 Python 3.11、NumPy 1.26.4 和官方 SDK 1.0.10。DATA 指向含 A、B、C 的 v4 数据目录，CHECKPOINTS 指向用官方起点代码从零训练的三份检查点所在目录，LOG 为新的私有输出目录，均使用绝对路径。不要把回放目录加入 Git。
+
+```bash
+set -eu
+umask 077
+unset PYTHONPATH
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+mkdir -p "$LOG"
+cd finals
+python package.py all
+(cd dist && sha256sum -c ../SHA256SUMS)
+python check_inputs.py "$DATA" "$CHECKPOINTS"
+for f in test_*.py; do
+  case "$f" in
+    test_v5.py) python "$f" "$DATA" "$CHECKPOINTS" ;;
+    test_v6.py) python "$f" "$DATA" ;;
+    *) python "$f" ;;
+  esac
+done
+python training/stress_c_v27.py "$DATA" --versions 27 28 > "$LOG/stress.json"
+python training/starter_oracle_v26.py "$DATA" --versions lora_ver27 lora_ver28 > "$LOG/oracle.json"
+for a in A5 A7; do
+  for mode in sparse early middle late; do
+    python training/replay_c_v23.py "$DATA" "$LOG/$a-$mode" "$mode" --versions v27 v28 --action "$a"
+  done
+  for v in 27 28; do
+    python training/transfer_v22.py "$DATA" "lora_ver$v" --action "$a" --full-only > "$LOG/full-$v-$a.json"
+    for seed in 62361 62362 270331 270332 281001 281002 281003 281004; do
+      python training/robust_v21.py "$DATA" "lora_ver$v" --action "$a" --blocks --seed "$seed" > "$LOG/$a-$seed-$v.jsonl"
+    done
+  done
+  for seed in 62361 62362 270331 270332 281001 281002 281003 281004; do
+    python training/robust_v21.py --blocks --compare "$LOG/$a-$seed-27.jsonl" "$LOG/$a-$seed-28.jsonl" > "$LOG/$a-$seed-pair.json"
+  done
+done
+python training/summary_c_v27.py "$LOG" --versions 27 28 --seeds 62361 62362 270331 270332 281001 281002 281003 281004 > "$LOG/summary.json"
+python training/summary_c_v27.py "$LOG" --versions 27 28 --seeds 281003 281004 > "$LOG/added.json"
+python training/bench_a25.py "$DATA" --versions lora_ver27 lora_ver28 --include-b --repeats 1 > "$LOG/bench.json"
+```
+
+`summary.json` 的 `paired` 统计每个动作的分段胜负、首次更新共同采用次数和后续变化。按整条日程计数，单段 RMSE 相差超过 1e-7 视为变化。偏差是预测减真值。随机区间仅在公开训练文件内拆分。最后两组种子另外汇总到 `added.json`。受控偏移只针对解码后的统计量，不改变原始起点模型的输入。不可用它推算正式分数。
+
 ## lora_ver27
 
 [冷启动对照报告](../records/lora_ver27.md)使用公开训练设备的逐台留出、随机区间、受控扰动及公开验证回放。沿用 [ver25 的微调权重](../records/lv25-abc-types-r16-e5-s2525.md)。以下固定动作回放不访问采样服务。各首轮动作独立运行，有新数据时选择联合更新，动作不可用时保留父模型，实际验收仍由包内代码执行。

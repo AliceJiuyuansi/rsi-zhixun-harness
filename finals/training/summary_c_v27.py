@@ -1,4 +1,4 @@
-"""Summarize matched SDK C trajectories and train-only random schedules for ver27."""
+"""Summarize matched SDK C trajectories and train-only random schedules."""
 from argparse import ArgumentParser
 from hashlib import sha256
 import json
@@ -12,13 +12,32 @@ def rows(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-def report(folder, seeds):
+def paired_diagnostics(left, right):
+    """Descriptive only. Do not use observed errors for routing or fitting."""
+    a, b = (np.asarray([r["rmse"] for r in rows]) for rows in (left, right))
+    bias = np.asarray([[r["bias"][0] for r in rows] for rows in (left, right)])
+    delta = b-a
+    change = np.abs(delta) > 1.e-7
+    same = np.asarray([x["adopted_after"] == y["adopted_after"]
+                       for x, y in zip(left, right, strict=True)])
+    early = np.asarray([1 in x["adopted_after"] and 1 in y["adopted_after"]
+                        for x, y in zip(left, right, strict=True)])
+    return dict(n=len(left), bias_s1=bias.mean(1).tolist(),
+                improved=(delta < -1.e-7).sum(0).tolist(), worse=(delta > 1.e-7).sum(0).tolist(),
+                first_update_both=int(early.sum()),
+                changed_after_first_update=int(change[early, 1:].any(axis=1).sum()),
+                different_adoption=int((~same).sum()),
+                changed_after_s1=int(change[:, 1:].any(axis=1).sum()))
+
+
+def report(folder, seeds, versions=(26, 27)):
     def read(name):
         return json.loads((folder/name).read_text())
 
     if not seeds or len(seeds) != len(set(seeds)):
         raise ValueError("provide unique seeds")
-    versions = (26, 27)
+    if len(versions) != 2 or versions[0] == versions[1]:
+        raise ValueError("provide two distinct versions")
     hashes = {i: sha256((ROOT/f"dist/lora_ver{i}.zip").read_bytes()).hexdigest() for i in versions}
     actions = {}
     for action in ("A5", "A7"):
@@ -49,11 +68,14 @@ def report(folder, seeds):
                 obs.extend(items)
             pairs = [r["pair"] for r in obs]
             assert len(pairs) == len(set(pairs))
-            if v == 26:
-                ref = pairs
+            if v == versions[0]:
+                ref, prior = pairs, obs
             elif pairs != ref:
                 raise ValueError("unpaired random schedules")
             stress[v] = {g: summarize([r for r in obs if r["group"] == g]) for g in ("single", "mixed")}
+        outcomes = {g: paired_diagnostics([r for r in prior if r["group"] == g],
+                                         [r for r in obs if r["group"] == g])
+                    for g in ("single", "mixed")}
         validation = {}
         for v in versions:
             q = read(f"full-{v}-{action}.json")
@@ -62,8 +84,8 @@ def report(folder, seeds):
             assert r["excluded"] is None and r["accepted"]
             validation[v] = r
         for field in ("train", "validation"):
-            assert validation[26][field] == validation[27][field]
-        actions[action] = dict(sdk=sdk, blocks=stress, validation=validation,
+            assert validation[versions[0]][field] == validation[versions[1]][field]
+        actions[action] = dict(sdk=sdk, blocks=stress, validation=validation, paired=outcomes,
                                cpu_per_trace={k: float(np.mean(t)) for k, t in cpu.items()},
                                cumulative_state_bytes={k: float(np.mean(t)) for k, t in size.items()})
     return dict(seeds=seeds, archives=hashes, actions=actions)
@@ -72,6 +94,7 @@ def report(folder, seeds):
 if __name__ == "__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
+    cli.add_argument("--versions", type=int, choices=(26, 27, 28), nargs=2, default=(26, 27))
     cli.add_argument("--seeds", type=int, nargs="+", default=[62361, 62362, 270331, 270332])
     args = cli.parse_args()
-    print(json.dumps(report(args.folder, args.seeds), allow_nan=False, indent=2))
+    print(json.dumps(report(args.folder, args.seeds, args.versions), allow_nan=False, indent=2))

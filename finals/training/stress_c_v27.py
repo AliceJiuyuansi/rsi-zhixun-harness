@@ -19,8 +19,13 @@ import numpy as np
 from starter_oracle_v26 import ACTIONS, ROOT, digest, schedules
 
 VERSIONS = ("lora_ver26", "lora_ver27")
+AVAILABLE = (*VERSIONS, "lora_ver28")
 SHIFTS = (-4, -2, -1, 0, 1, 2, 4)
 EPS = 1.e-7
+
+
+def version_name(value):
+    return "lora_ver"+value.removeprefix("lora_ver").removeprefix("v")
 
 
 def direction(h):
@@ -185,8 +190,8 @@ if __name__ == "__main__":
                       BASELINE_CPU_THREADS="1")
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--versions", choices=VERSIONS, nargs=2, default=VERSIONS)
-    cli.add_argument("--worker", choices=VERSIONS, help=SUPPRESS)
+    cli.add_argument("--versions", choices=AVAILABLE, type=version_name, nargs=2, default=VERSIONS)
+    cli.add_argument("--worker", choices=AVAILABLE, help=SUPPRESS)
     args = cli.parse_args()
     if args.worker:
         with TemporaryDirectory() as tmp:

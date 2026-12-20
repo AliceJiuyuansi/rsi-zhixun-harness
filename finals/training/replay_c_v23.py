@@ -75,12 +75,12 @@ if __name__ == "__main__":
     cli.add_argument("data", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("schedule", choices=("sparse", "early", "middle", "late"))
-    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27"), default=("v22", "v23"))
+    cli.add_argument("--versions", nargs="+", choices=("v22", "v23", "v24", "v25", "v26", "v27", "v28"), default=("v22", "v23"))
     cli.add_argument("--action", choices=("A5", "A7"),
                      help="v25+ fixed cold choice (pooled or typed), then joint. Hold when unavailable.")
     cli.add_argument("--worker", nargs=2, help=argparse.SUPPRESS)
     args = cli.parse_args()
     versions = [args.worker[0]] if args.worker else args.versions
-    if args.action and not set(versions) <= {"v25", "v26", "v27"}:
+    if args.action and not set(versions) <= {"v25", "v26", "v27", "v28"}:
         cli.error("--action requires --versions v25 or later")
     run(args)

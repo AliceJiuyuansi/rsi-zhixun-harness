@@ -12,6 +12,7 @@ from life_state import sections, UPDATE
 import thermal
 import starter_guard as guard
 import cold_v27
+import cold_v28
 
 INITIAL = {"A7": {"family": "typed", "risk": "adaptive"},
            "A5": {"family": "typed", "risk": "pooled"}}
@@ -29,7 +30,7 @@ def fit(parent, train, spec):
         h = child.meta["signal_v5"]
         z = core._flight(h, x)-h["mean"]
         groups = [g for g in sections(y) if len(g) >= 12 and np.ptp(y[g]) > 0.]
-        h.update(transfer=27, spec=spec, thermal=thermal.fit_type(h, z))
+        h.update(transfer=28, spec=spec, thermal=thermal.fit_type(h, z))
         h.update(device_prior.fit(h, z, groups))
         # The official starter stays frozen. Give each trajectory a single
         # vote in its healthy reference, regardless of the number of flights.
@@ -82,7 +83,7 @@ def predict(h, p):
         raise ValueError("invalid device projection")
     # Never feed the transient correction into the limit fit or long clock.
     if "posterior" not in h:
-        return cold_v27.components(h, p)[0]
+        return cold_v28.components(h, p)[0]
     return guard.predict(h, p)
 
 
@@ -161,7 +162,45 @@ def evidence(parent, train):
             float(np.mean(x[:, 8])), float(np.mean(x[:, 9])), float(snr.mean()), float(np.ptp(snr))]
 
 
+def _limit_safe(before, alt):
+    return (alt["rmse"] <= before["rmse"]*1.08 and alt["worst_loss"] <= before["worst_loss"]*1.20
+            and alt.get("fresh_rmse", 0.) <= before.get("fresh_rmse", 0.)+2.)
+
+
 def review(parent, child, train, before, val):
+    h, fitted = (v.meta["signal_v5"] for v in (parent, child))
+    if "posterior" in h:
+        return _select(parent, child, train, before, val)
+    # Fix the reference for choosing a long, limited or regional readout.
+    # A temporary bias must not change which fallback paths get tried.
+    import drift
+    reference = drift.score_projection(h, val, cold_v27.components(h, val["x"])[0])
+    after, verdict = _select(parent, child, train, reference, val)
+    if not verdict["passed"]:
+        return after, verdict
+    # Recheck the chosen readout against the actual deployed parent.
+    # All ver27 checks already passed. For the extra veto only, allow
+    # up to half a cycle of aggregate variation, never more than the
+    # original comparator. Keep the fresh point at its actual error.
+    baseline = dict(before)
+    for key in ("rmse", "worst_loss", "historic_rmse"):
+        if key in before:
+            baseline[key] = min(reference[key], before[key]+.5)
+    if verdict.get("limit_only"):
+        safe = _limit_safe(baseline, after)
+    else:
+        m = train["new"] & (train["x"][:, 6] > 0.)
+        _, safe, _, _ = _screen(h, train["x"][m], train["y"][m],
+                                *verdict["forward_rmse"], baseline, after)
+    verdict["deployed_safe"] = bool(safe)
+    if not safe:
+        child.meta["signal_v5"] = fitted
+        verdict.update(passed=False, validation=False, reason="deployed", risk="transfer")
+        return drift.measure(child, val), verdict
+    return after, verdict
+
+
+def _select(parent, child, train, before, val):
     measured, verdict = _review(parent, child, train, before, val)
     h, c = (v.meta["signal_v5"] for v in (parent, child))
     if verdict["passed"]:
@@ -172,8 +211,7 @@ def review(parent, child, train, before, val):
         import drift
         child.meta["signal_v5"] = dict(c, limit_only=True)
         alt = drift.measure(child, val)
-        if (alt["rmse"] <= before["rmse"]*1.08 and alt["worst_loss"] <= before["worst_loss"]*1.20
-                and alt.get("fresh_rmse", 0.) <= before.get("fresh_rmse", 0.)+2.):
+        if _limit_safe(before, alt):
             verdict.update(passed=True, validation=True, reason="pass", risk=None,
                            limit_only=True, unrestricted_rmse=measured["rmse"])
             return alt, verdict

@@ -13,6 +13,10 @@ import starter_guard as guard
 
 class ColdReadout(TestCase):
     def setUp(self):
+        # Exercise the archived readout in the historical integration checks.
+        pinned = patch.object(state, "cold_v28", cold_v27)
+        pinned.start()
+        self.addCleanup(pinned.stop)
         self.parent, self.train = fleet()
         self.first = state.fit(self.parent, self.train, state.INITIAL["A5"])
         self.h = self.first.meta["signal_v5"]

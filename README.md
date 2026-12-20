@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前版本为 **lora_ver27**。C 根据起点模型与气路预测的分歧校正早期寿命估计，并在首次长期更新前增加对照检查。A、B 和 LoRA 权重不变。见[对照实验](finals/records/lora_ver27.md)和[沿用的微调记录](finals/records/lv25-abc-types-r16-e5-s2525.md)。下方早期比赛资料仅供历史复现。
+当前版本为 **lora_ver28**。C 对陌生工况下可能偏高的早期剩余寿命做有界下调，把冷启动修正与长期更新分开验收。A、B 和 LoRA 权重不变。见[对照实验](finals/records/lora_ver28.md)和[沿用的微调记录](finals/records/lv25-abc-types-r16-e5-s2525.md)。下方早期比赛资料仅供历史复现。
 
 ## 前期比赛记录
 

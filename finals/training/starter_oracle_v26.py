@@ -181,7 +181,7 @@ if __name__ == "__main__":
     os.environ.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("data", type=Path)
-    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27"), nargs="+", default=VERSIONS)
+    cli.add_argument("--versions", choices=(*VERSIONS, "lora_ver27", "lora_ver28"), nargs="+", default=VERSIONS)
     cli.add_argument("--worker", nargs=2, help=SUPPRESS)
     args = cli.parse_args()
     if args.worker:
