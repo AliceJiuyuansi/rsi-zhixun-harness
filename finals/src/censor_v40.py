@@ -49,7 +49,7 @@ def steady(h, p, base):
     return np.where(p[:, 6], adjusted, base)
 
 
-def cold(h, p, base):
+def consensus(h, p, base, *, require_sign=False):
     """Cross-check fleet skew against two independent response channels."""
     value = steady(h, p, base)
     state = h.get("response38")
@@ -73,6 +73,11 @@ def cold(h, p, base):
              + resolved*phase*(span+scatter)+p[:, 17])
     pool = .85*(1.-stable)*_unit((.75-vote)/.25)*np.clip(prior-value, -1.5*spread, 1.5*spread)
 
+    # An almost symmetric ensemble offers no directional evidence.
+    # In that limit use the steady estimate, not the signed pool.
+    if require_sign:
+        pool *= _unit((abs(vote)-.25)/.25)
+
     # With a strong skew retain a bounded sensor innovation. When
     # launch and steady differ use the directional readout. Otherwise
     # test the gap between the slow clock and the forecast band.
@@ -92,3 +97,46 @@ def cold(h, p, base):
     regain += .8*_unit(abs(p[:, 7]))*stable*_unit(vote)*np.clip(reserve-value, 0., 1.5*spread)
     adjusted = np.clip(value+early*(change+novelty*regain), 0., h["max_rul"])
     return np.where(p[:, 6], adjusted, base)
+
+
+def cold(h, p, base):
+    """Resolve a split fleet vote using the relative-age, long-life and hot-condition responses."""
+    value = consensus(h, p, base, require_sign=True)
+    state = h.get("response38")
+    if "posterior" in h or not state or state.get("use_scale") or len(h["profiles"]) < 3:
+        return value
+
+    mode, heat, novelty, vote = p[:, 2], p[:, 7], p[:, 8], p[:, 9]
+    relative, long_life, hot = p[:, 14:17].T
+    early = _unit((p[:, 4]-.45)/.25)
+    spread = np.maximum(p[:, 3], 1.)
+    cool = _unit((.5-heat)/1.5)
+    trusted = _unit((abs(vote)-.7)/.2)
+
+    # With a decisive vote, keep the innovation beyond launch noise.
+    # For long service, retain a small contribution from the hot-condition estimate
+    # at the upper edge of the prediction band.
+    gap = np.clip(value-p[:, 13], -spread, spread)
+    innovation = .2*gap*(1.-novelty)*_unit((abs(gap)-1.)/2.)
+    bound = np.clip(hot+1.5*spread-value, -spread, spread)
+    change = trusted*cool*(innovation+.12*_unit(vote)*_unit(3.*mode)*bound)
+
+    # The long-life estimate alone can saturate. Discount by a full spread
+    # unless both other estimates separate from the plateau. Only resolve
+    # ambiguous or displaced observations with some evidence of age.
+    separation = _unit((long_life-relative)/spread)*_unit((long_life-hot)/spread)
+    target = long_life-spread*(1.-separation)
+    support = (1.-trusted*(1.-novelty))*(1.-_unit(-vote)*trusted*novelty)
+    healthy = _unit((long_life/h["typical"]-.65)/.3)
+    evidence = _unit(p[:, 1]/(4.*state["noise"])+novelty*(1.+_unit(-heat)))
+    margin = _unit((long_life-value)/spread-.5)
+    change += (healthy*support*cool*evidence*margin
+               * np.clip(target-value, 0., 1.5*spread))
+
+    # If the thermal residual and auxiliary mode indicate a hot route
+    # and both other estimates contradict a high forecast, cap the
+    # correction at one spread. Preserve a decisive fleet vote.
+    alarm = _unit(-2.*mode)*_unit(heat)*(1.-trusted)
+    change += alarm*np.clip(np.maximum(relative, hot)-value, -spread, 0.)
+    adjusted = np.clip(value+early*change, 0., h["max_rul"])
+    return np.where((p[:, 6] != 0) & (long_life > 0.), adjusted, value)

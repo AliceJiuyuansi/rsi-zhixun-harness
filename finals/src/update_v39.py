@@ -26,6 +26,29 @@ def _interval(span, draws, width):
     return density/density.sum()
 
 
+def fingerprint(h, z, groups):
+    """Separate common wear from source-specific departures of the gas path.
+
+    Fit the covariance on healthy training flights, centered separately
+    within each source. Keep all twelve responses to retain novel modes.
+    """
+    q = z @ h["axis"]-h["origin"]
+    phi = np.column_stack((q, q*q, np.ones_like(q)))
+    slope = np.linalg.lstsq(phi, z, rcond=None)[0]
+    residual = z-phi@slope
+    blocks = [residual[g[:len(g)//2]] for g in groups]
+    within = np.concatenate([b-b.mean(0) for b in blocks])
+    cov = within.T@within/len(within)
+    root = np.linalg.cholesky(cov+np.diag(np.maximum(.001*cov.diagonal(), 1.e-13)))
+    return dict(slope=slope.tolist(), white=np.linalg.solve(root, np.eye(12)).T.tolist())
+
+
+def signature(h, z, q):
+    state = h["fingerprint"]
+    phi = np.column_stack((q, q*q, np.ones_like(q)))
+    return (z-phi@state["slope"])@state["white"]
+
+
 def prepare(parent, child, train, spec):
     """Project a regular/irregular sampling law and fit a single wear offset."""
     if spec not in SPECS.values():
@@ -99,10 +122,18 @@ def prepare(parent, child, train, spec):
     # A low wear reading inflates the cold estimate but reduces the fitted
     # offset. Correct this sign reversal within one sensor-resolution band.
     import device_state
-    err = device_state.predict(parent.meta["signal_v5"], x)-y
+    # A launch correction improves the initial prediction but is not
+    # evidence of an error in the wear phase. Do not feed it back.
+    err = device_state.predict(parent.meta["signal_v5"], x, phase_reference=True)-y
     center = .5*(np.median(err)+err.mean())
     limit = max(1., 6.*noise*h["typical"])
     shift = float((.6+.2*(1.-info["novelty"]))*(1.-regular)*np.clip(center, -limit, limit))
+    # A displaced temperature channel can reverse a cold residual.
+    # Rely on the measured change in wear rather than its absolute level.
+    displaced = _unit(x[:, 8].mean())*(1.-hot+hot*_unit(-offset/3.))
+    shift *= float(1.-displaced)
+    if "fingerprint" in h:
+        info["origin42"] = x[:, 20:32].mean(0).tolist()
     # Propagate uncertainty about the age of the first labelled flight.
     rate_sd = float(rate*period/lifetime)
     info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
@@ -156,6 +187,10 @@ def forecast(h, p, info):
     drift = np.clip(scale-event["scale"], -1., 1.)
     novelty = p[:, 8]-event["novelty"]
     target += long*drift - short*(1.-info["regularity"])*(.75 + 2.*novelty)*(1.-_unit(4.*event["novelty"]))
+    # Under weak agreement, allow for the unresolved interval preceding
+    # the earliest labelled observation. Keep regular sampling unchanged.
+    reserve = _unit((.95-abs(event["vote"]))/.35)*(1.-info["regularity"])
+    target += reserve*min(2., .5*info["period"])
     heat = (p[:, 7]-info["heat"])/info["heat_sd"]
     mode = (p[:, 2]-info["regime"])/info["radius"]
     progress = _unit(.5+(q-info["wear"])/info["spread"])
@@ -169,6 +204,15 @@ def forecast(h, p, info):
         compatible = np.exp(-.375*(heat**2+mode**2)-(event["vote"]-p[:, 9])**2)
         local = _unit((p[:, 4]-.25)/.25)*advance*compatible
         support += transfer*(local-support)
+        if "origin42" in info:
+            # The same thermal score can occur on unrelated equipment.
+            # Gate the temporary update by the full whitened innovation.
+            delta = p[:, 20:32]-info["origin42"]
+            distance2 = np.mean(delta*delta, axis=1)
+            compatible = 1./(1.+(distance2/5.)**3)
+            revised = _unit((p[:, 4]-.25)/.25)*(1.-transfer*(1.-advance))
+            revised = (.75*support+.25*compatible*revised)*np.sqrt(compatible)
+            support += transfer**2*(revised-support)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 

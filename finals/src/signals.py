@@ -103,6 +103,53 @@ def _cwru_penalty(x, scale):
     return cost
 
 
+def _modes(x, labels, classes):
+    """Learn two spectral modes of each diagnosis, without device IDs."""
+    centers, residuals = [], []
+    for label in range(classes):
+        a = x[labels == label]
+        centered = a - a.mean(0)
+        # Median split along the dominant direction within this class.
+        direction = centered[np.argmax(np.einsum("ij,ij->i", centered, centered))]
+        for _ in range(5):
+            score = centered @ direction
+            direction = (score @ centered) / max(np.linalg.norm(score), 1.e-9)
+        part = np.argsort(score, kind="stable")[:len(a)//2]
+        left = np.zeros(len(a), bool)
+        left[part] = True
+        for _ in range(5):
+            u, v = a[left].mean(0), a[~left].mean(0)
+            group = a @ (u-v) >= .5*((u-v) @ (u+v))
+            if min(group.sum(), len(group)-group.sum()) < 3 or np.array_equal(group, left):
+                break
+            left = group
+        for block in (a[left], a[~left]):
+            mean = block.mean(0)
+            centers.append(mean)
+            residuals.append(block-mean)
+    # Whiten by the variation *inside* a mode. Envelope bins are noisier
+    # than power bands and do not provide a second independent signal.
+    e = np.vstack(residuals)
+    gram = e.T @ e/len(e) + .5*np.eye(x.shape[1])
+    centers = np.stack(centers)
+    factor = np.ones(x.shape[1])
+    factor[64:] = .45
+    projection = factor[:, None]*np.linalg.solve(gram, (centers*factor).T)
+    offset = -.5*(centers*projection.T).sum(1)
+    return dict(projection=projection.tolist(), offset=offset.tolist())
+
+
+def mode_logits(x, projection, offset):
+    """Common quadratic terms cancel, so prediction uses a small linear map."""
+    score = x @ projection + offset
+    best = score.reshape(len(x), -1, 2).max(2)
+    best -= best.mean(1, keepdims=True)
+    # A narrow nearest-mode margin must stay weak. Cap the output
+    # variation on remote spectra to keep the ridge head influential.
+    spread = np.sqrt(np.mean(best*best, axis=1, keepdims=True))
+    return .4*best/np.maximum(40., spread)
+
+
 def fit(parent, train, spec):
     if not isinstance(train, TrainingSplit):
         raise ValueError("fitting requires a verified training split")
@@ -135,6 +182,7 @@ def fit(parent, train, spec):
         if task == "A" and y.sum(0).min() >= 8:
             gram += _cwru_penalty(x, scale)
             head["spectral_penalty"] = "tilt_speed_v41"
+            head["modes"] = _modes(x, train["y"], y.shape[1])
         weights = np.linalg.solve(gram, z.T @ (y-bias))
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
@@ -145,9 +193,12 @@ def predict_head(meta, x):
     task, head = meta["profile"], meta["signal_v5"]
     if x.ndim != 2 or x.shape[1] != len(meta["paths"]) + WIDTH[task] or not np.isfinite(x).all():
         raise ValueError("missing signal features")
-    z = (design(x, task, head) - head["mean"]) / head["scale"]
+    raw = design(x, task, head)
+    z = (raw - head["mean"]) / head["scale"]
     output = (kernel(z, head) if task == "C" else z) @ head["weights"] + head["bias"]
     if task == "A":
+        if "modes" in head:
+            output += mode_logits(raw, **head["modes"])
         p = np.exp(output - output.max(1, keepdims=True))
         return p / p.sum(1, keepdims=True)
     return np.clip(output, 0, head["max_rul"])

@@ -60,7 +60,7 @@ WIDTH = 17
 
 def projection_width(head):
     if "response38" in head:
-        return WIDTH+3
+        return WIDTH+3+(12 if "fingerprint" in head else 0)
     if "independent" in head:
         return WIDTH+4
     if "scale" in head:
@@ -123,6 +123,7 @@ def fit(parent, train, spec):
             h["scale"] = cold_v35.fit(h, train, groups)
             if spec.get("response38"):
                 h["response38"] = censor_v40.fit(h, train, groups)
+                h["fingerprint"] = update_v39.fingerprint(h, z, groups)
         if spec.get("engine"):
             if "innovation" not in h:
                 raise ValueError("complete flight matrix required")
@@ -219,6 +220,8 @@ def _profile(h, x, p, z, cold, novelty, vote):
                 if clock.shape != (len(x), 1) or not np.isfinite(clock).all():
                     raise ValueError("invalid response clock")
                 profile = np.column_stack((profile, clock))
+                if "fingerprint" in h:
+                    profile = np.column_stack((profile, update_v39.signature(h, z, q)))
         if "engine" in h:
             extra = engine_v34.project(h, x, profile)
             if extra.shape != (len(x), engine_v34.WIDTH) or not np.isfinite(extra).all():
@@ -227,7 +230,8 @@ def _profile(h, x, p, z, cold, novelty, vote):
     return profile
 
 
-def predict(h, p):
+def predict(h, p, *, phase_reference=False):
+    """Use the stable cold estimate only when fitting the phase offset."""
     if p.ndim != 2 or p.shape[1] != projection_width(h) or not np.isfinite(p).all():
         raise ValueError("invalid device projection")
     # Never feed the transient correction into the limit fit or long clock.
@@ -240,7 +244,8 @@ def predict(h, p):
             if "scale" in h:
                 import cold_v35
                 ref = cold_v35.cold(h, p, base)
-                readout = censor_v40.cold(h, p, ref) if "response38" in h else ref
+                estimate = censor_v40.steady if phase_reference else censor_v40.cold
+                readout = estimate(h, p, ref) if "response38" in h else ref
                 return update_v39.predict(h, p, readout) if h.get("renewal") else readout
             return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]

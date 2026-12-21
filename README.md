@@ -1,10 +1,10 @@
 ﻿# 智训引擎 · 工业制造场景下的模型训练与超参数优化
 
-## 现场赛 · 2026-12-21
+## 现场赛 · 2026-12-22
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver41](finals/records/lora_ver41.md)。C 在陌生工况下分开估计设备寿命和采样间隔，A 增加对转速和传感器偏差的训练约束。B 维持原方案。[沿用的 LoRA](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v41.md)
+当前发布 [lora_ver42](finals/records/lora_ver42.md)。C 分离首次寿命估计与磨损校准，按气路信号判断设备是否相近。A 在每种故障内学习两个频谱原型。B 保持不变。[沿用的 LoRA](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v42.md)
 
 ## 前期比赛记录
 

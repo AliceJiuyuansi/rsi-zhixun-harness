@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver42
+
+[实验记录](../records/lora_ver42.md) · [沿用的训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v42.md)
+
+bench_modes_v42 和 bench_launch_v42 比较 A 的故障分类和 C 的冷启动。verify_v42 核对与 ver41、ver40 同权重的实采轨迹，也支持 ver37 固定动作对照。
+
 ## lora_ver41
 
 [实验报告](../records/lora_ver41.md) · [沿用 ver40 权重](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v41.md)

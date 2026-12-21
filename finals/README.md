@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver41](records/lora_ver41.md)。C 在陌生工况下分开估计设备寿命和采样间隔，A 增加对转速和传感器偏差的训练约束。B 维持原方案。[沿用的 LoRA](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v41.md)
+当前发布 [lora_ver42](records/lora_ver42.md)。C 分离首次寿命估计与磨损校准，按气路信号判断设备是否相近。A 在每种故障内学习两个频谱原型。B 保持不变。[沿用的 LoRA](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v42.md)
 
 ## 现场赛目录速查
 
@@ -84,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver42` | C 冷启动与首次更新解耦，A 双原型分类，沿用 ver40 LoRA |
 | `lora_ver41` | C 冷启动与同设备条件预测，A 频谱稳健训练，沿用 ver40 LoRA |
 | `lora_ver40` | C 寿命估计、独立短期验收、A/B 计算复用和新 LoRA |
 | `lora_ver39` | C 弱磨损寿命、首次离散间隔更新、投影复用与三组 LoRA |
@@ -157,6 +158,10 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
+python finals/package.py lora_ver42
+python finals/test_launch_v42.py
+python finals/test_fingerprint_v42.py
+python finals/test_modes_v42.py
 python finals/package.py lora_ver41
 python finals/test_consensus_v41.py
 python finals/test_condition_v41.py

@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver42
+
+[算法与回放](../finals/records/lora_ver42.md) · [原始训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)
+
+C 逐设备留出首段误差 2.8478 → 2.7992，首次更新后第二组工况偏移误差 5.2114 → 4.8300。A 在转速扰动测试中减少误判。固定窗口与部分极值仍有回退，四台公开训练设备反复留出不能替代正式评测。
+
 ## 2026-12-22 · lora_ver41
 
 [算法与回放](../finals/records/lora_ver41.md) · [沿用的训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)

@@ -41,6 +41,13 @@ def _cwru(model, head, inputs):
     bands[:64] -= bands[:64].mean()
     bands[64:] -= bands[64:].mean()
     logits = ((bands - mean) / scale).reshape(1, -1) @ weights + bias
+    if "modes" in head:
+        from signals import mode_logits
+        extra = getattr(model, "_cwru_modes", None)
+        if extra is None or extra[0] is not head:
+            extra = model._cwru_modes = (head, np.asarray(head["modes"]["projection"]),
+                                         np.asarray(head["modes"]["offset"]))
+        logits += mode_logits(bands[None], extra[1], extra[2])
     p = np.exp(logits - logits.max(1, keepdims=True))
     return (p / p.sum(1, keepdims=True))[0]
 
