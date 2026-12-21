@@ -68,7 +68,7 @@ def targets(rows):
         row["label"] = min(usable, key=lambda k: (round(scores[k], 7), k != "A8", k != "A1"))
 
 
-def teach38(book):
+def teach38(book, *, continuation="A9"):
     """Separate an unobservable launch target from a measurable release.
 
     Learn the fleet preference before any target observations. For the
@@ -87,11 +87,12 @@ def teach38(book):
             key = "-".join(row["obs"]["control"]["regime38"][1:])
             pair = ("A14", "A15")
         else:
-            # Prefer the deployed local strategy when the increment is
-            # within the tolerance of the measured forward loss.
+            # Prefer the precommitted continuation only on a near tie.
+            # A veto or a meaningful loss to another action is not a tie.
             best = loss[row["label"]]
-            if loss["A9"] <= best+.08*max(1., best) and loss["A9"] < loss["A8"]-1.e-7:
-                row["label"] = "A9"
+            if (loss[continuation] <= best+.08*max(1., best)
+                    and loss[continuation] < loss["A8"]-1.e-7):
+                row["label"] = continuation
             continue
         owner = row["id"].split("-")[1]
         cells[key][owner].append((row, pair))
@@ -135,9 +136,9 @@ def informative(row):
 
 
 def build(args):
-    if decision.VERSION not in ("lora_ver36", "lora_ver37", "lora_ver38"):
+    if decision.VERSION not in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39"):
         raise ValueError("wrong controller version")
-    current = decision.VERSION in ("lora_ver37", "lora_ver38")
+    current = decision.VERSION in ("lora_ver37", "lora_ver38", "lora_ver39")
     archive = ROOT/"dist"/(decision.VERSION+".zip")
     stamp = digest(archive.read_bytes())
     assert f"{stamp}  {archive.name}" in (ROOT/"SHA256SUMS").read_text().splitlines()
@@ -177,8 +178,15 @@ def build(args):
         book.append(dict(first, label=best, before=risk["A8"], effective=risk))
     oracle = cost_table(book)
     targets(book)
-    if decision.VERSION == "lora_ver38":
-        teacher = teach38(book)
+    if decision.VERSION in ("lora_ver38", "lora_ver39"):
+        tail = getattr(args, "continuation", "local")
+        if tail != "local" and decision.VERSION != "lora_ver39":
+            raise ValueError("alternative continuation requires v39")
+        teacher = teach38(book, continuation="A10" if tail == "balance" else "A9")
+        if decision.VERSION == "lora_ver39":
+            teacher["continuation"] = tail
+            if getattr(args, "stratified", False):
+                teacher["first_release"] = "wide"
         (args.out/"teacher.json").write_text(json.dumps(teacher, indent=2))
     (args.out/"trace.json").write_text(selector.dump(trace))
     (args.out/"book.json").write_text(selector.dump(book))
@@ -189,7 +197,7 @@ def build(args):
     for split in ("train", "dev"):
         candidates = [r for r in book if r["split"] == split]
         quotas = (40, 112, 96, 12) if current else (48, 120, 120, 24)
-        if decision.VERSION == "lora_ver38":
+        if decision.VERSION in ("lora_ver38", "lora_ver39"):
             quotas = (48, 160, 112, 12)
         for stage, cap in zip(("initial", "first", "later", "retry"), quotas):
             rows = [r for r in candidates if ("retry" if r["obs"].get("failed") else phase(r)) == stage]
@@ -200,15 +208,23 @@ def build(args):
                 # Hold-only idle states stay in the A/B schedule. Keep all
                 # development prompts, including the ambiguous decisions.
                 rows = [r for r in rows if informative(r)]
-            if decision.VERSION == "lora_ver38" and stage == "first":
+            if decision.VERSION in ("lora_ver38", "lora_ver39") and stage == "first":
                 # Grouped supervision should preserve minority strategies.
                 # Keep distinct state IDs and limit supervised hold prompts.
-                rows = [r for k, n in (("A14", 18), ("A15", 18), ("A8", 4))
+                limits = (("A14", 18), ("A15", 18), ("A8", 4))
+                if getattr(args, "stratified", False):
+                    # Use each selected training row once from a shuffled pool,
+                    # with three rate examples per arrival. No repeated windows
+                    # to manufacture "independent" states from a tiny fleet.
+                    limits = (("A14", 36), ("A15", 108), ("A8", 16))
+                rows = [r for k, n in limits
                         for r in [v for v in rows if v["label"] == k][:n]]
             # Repeat sparse first-release and startup prompts only. Repetitions
             # never count as independent engines, examples or measured wins.
             if rows:
-                for j in range(min(cap, len(rows)*(4 if stage in ("initial", "first") else 1))):
+                repeat = stage == "initial" or (
+                    stage == "first" and not getattr(args, "stratified", False))
+                for j in range(min(cap, len(rows)*(4 if repeat else 1))):
                     r = rows[j%len(rows)]
                     picked.append(dict(r, id=r["id"]+("-v"+decision.VERSION[-2:]+"-")+str(j)))
     train = [r for r in picked if r["split"] == "train"]
@@ -233,6 +249,9 @@ def build(args):
 
 if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
+    p.add_argument("--stratified", action="store_true",
+                   help="use a wider v39 first-release panel without upsampling")
+    p.add_argument("--continuation", choices=("local", "balance"), default="local")
     for name in ("data", "previous", "out"):
         p.add_argument(name, type=Path)
     for key, default in dict(folds=5, draws=8, workers=5, seed=36107).items():

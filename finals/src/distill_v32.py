@@ -145,6 +145,22 @@ def predict(model, inputs, *, exact=False, audit=None):
     if not deferred:
         return float(model.predict(x)[0])
     p, z, risk, used = _state(model, h, x, exact)
+    carry = h.get("carry")
+    if ("posterior" in h and "health" in h and h["spec"].get("sensor") == "pulse"
+            and not h.get("regional") and not h.get("limit_only")
+            and (not h.get("renewal") or h.get("renew_method") in ("local", "balance", "pace"))
+            and (not carry or p[0, 4] <= .5 or p[0, 1]/max(.001, h["noise"]) >= 12.
+                 or carry["phase"] <= .58)):
+        # The local posterior reads only columns 0..7 outside the support
+        # of lifetime_v32.read's weak-wear term. Other policies keep the
+        # original full profile, including all first-release dynamics.
+        profile = np.zeros((1, fleet.projection_width(h)))
+        profile[:, :7] = p
+        profile[:, 0] = risk[0]
+        profile[:, 7] = fleet.thermal.score(h, z, p[:, 1])
+        if audit is not None:
+            audit.update(student=used, curves=0)
+        return float(fleet.predict(h, profile)[0])
     if ((("engine" in h or "independent" in h or "response38" in h) and "posterior" not in h)
             or (h.get("renew_method") in ("arrival", "rate") and h.get("renewal"))):
         # All channel responses are available to the selected cold estimator.

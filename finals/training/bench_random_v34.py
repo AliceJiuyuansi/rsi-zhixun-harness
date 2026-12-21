@@ -48,8 +48,9 @@ def schedule(args):
 
 def fixed(obs, initial, update):
     want = initial if obs.get("signal") == "init" else update
-    if want == "rate":
-        want = "rate" if "rate" in obs["choices"] else "local"
+    if want in ("rate", "rate-balance"):
+        later = "balance" if want == "rate-balance" else "local"
+        want = "rate" if "rate" in obs["choices"] else later
     if want in ("arrival", "arrival-balance"):
         later = "balance" if want == "arrival-balance" else "local"
         want = "arrival" if "arrival" in obs["choices"] else later
@@ -206,16 +207,23 @@ if __name__ == "__main__":
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--make-baseline", action="store_true")
     source.add_argument("--reference", type=Path)
-    cli.add_argument("--candidate", choices=("v34", "v35", "v36", "v37", "v38"), default="v34")
+    cli.add_argument("--candidate", choices=("v34", "v35", "v36", "v37", "v38", "v39"), default="v34")
     cli.add_argument("--initial", choices=("clock", "flight", "scale", "health", "curve", "robust", "lifetime"), default="curve")
-    cli.add_argument("--update", choices=("rate", "arrival", "arrival-balance", "carry", "local", "balance", "pace"), default="carry")
+    cli.add_argument("--update", choices=("rate", "rate-balance", "arrival", "arrival-balance", "carry", "local", "balance", "pace"), default="carry")
     cli.add_argument("--group", choices=SEEDS, default="all")
     cli.add_argument("--workers", type=int, choices=range(1, 9), default=1)
     cli.add_argument("--worker", type=int, help=SUPPRESS)
     cli.add_argument("--execute", action="store_true", help="paid PyTRiO calls for candidate only")
     for name in ("weights", "tokenizer", "python"):
         cli.add_argument("--"+name, type=Path)
+    cli.add_argument("--fresh", action="store_true",
+                     help="v39 validation: replace the three new seeds, keep legacy defaults unchanged")
     args = cli.parse_args()
+    if args.fresh:
+        if args.group != "new":
+            cli.error("use --fresh with --group new")
+        NEW = (3910001, 3910037, 3910081)
+        SEEDS.update(new=NEW, all=OLD+NEW)
     if args.make_baseline:
         args.initial, args.update = "lifetime", "carry"
     if args.execute and (args.make_baseline or not all((args.weights, args.tokenizer, args.python))):

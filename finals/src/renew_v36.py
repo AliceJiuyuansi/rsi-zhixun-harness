@@ -72,6 +72,9 @@ def prepare(parent, child, train, spec):
 
 def forecast(h, p, info):
     """Return the independent posterior mean and cross-regime support."""
+    if "events" in info:
+        from update_v39 import forecast as event_forecast
+        return event_forecast(h, p, info)
     q = p[:, 1]/max(.001, h["noise"])
     z = (q[:, None]-info["mean"])/info["sd"]
     logp = info["prior"]-.5*z**2

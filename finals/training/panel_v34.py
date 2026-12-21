@@ -39,9 +39,9 @@ def digest(body):
 
 def message(parent, train, metrics, refused=None):
     tried = [] if not refused else [dict(choice=refused[0], train=train["sha256"], steps=1, accepted=False)]
-    modern = decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38")
+    modern = decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39")
     lean = modern or decision.VERSION == "lora_ver35"
-    protocol = {"lora_ver35": 35, "lora_ver36": 36, "lora_ver37": 36, "lora_ver38": 38}
+    protocol = {"lora_ver35": 35, "lora_ver36": 36, "lora_ver37": 36, "lora_ver38": 38, "lora_ver39": 38}
     choices, obs = drift.menu(parent.meta, train["sha256"], metrics, tried, 1,
                               int(train["new"].sum()), control=protocol.get(decision.VERSION, True))
     if lean:
@@ -83,7 +83,7 @@ def trajectory(unit, rng, count):
         if i == 0:
             start = 0
         subset = np.sort(rng.choice(unit[start:start+width], 25, replace=False))
-        if decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38"):
+        if decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39"):
             # Cover random sparse, uniform and contiguous sampling, including
             # regular releases with a missing observation at either edge.
             if i % 4 == 1:
@@ -111,7 +111,7 @@ def forward(parent, xfit, xserve, y, raw, fit, audit, blocks, offsets, name, spl
         before = drift.measure(parent, val)
         obs = message(parent, train, before)
         deployed, rejected = {"A8": parent}, []
-        if decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38"):
+        if decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39"):
             options = {k: v for k, v in obs["choices"].items() if v is not None}
         else:
             options = ds.ADAPT
@@ -128,7 +128,7 @@ def forward(parent, xfit, xserve, y, raw, fit, audit, blocks, offsets, name, spl
             pred = ds.predict(model.meta["signal_v5"], xserve[horizon.ravel()])
             mse = np.mean((pred.reshape(horizon.shape)-y[horizon])**2, axis=1)
             errors[key] = mse.tolist()
-            if decision.VERSION == "lora_ver38" and "A14" in obs["choices"]:
+            if decision.VERSION in ("lora_ver38", "lora_ver39") and "A14" in obs["choices"]:
                 # A transient readout expires at the next durable update.
                 # Its counterfactual is scored on the next window only.
                 risk[key] = np.sqrt(mse[0])
@@ -191,11 +191,17 @@ def fold(job):
     cold = {"A8": float(np.mean((pred-y[starts])**2))}
     models = {}
     menu = ds.COLD35 if decision.VERSION == "lora_ver35" else ds.COLD
-    if decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38"):
-        menu = ds.menu38(None, 0) if decision.VERSION == "lora_ver38" else ds.menu36(None, 0)
+    if decision.VERSION in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39"):
+        menu = ds.menu38(None, 0) if decision.VERSION in ("lora_ver38", "lora_ver39") else ds.menu36(None, 0)
     for key, spec in menu.items():
         child = ds.fit(base, t, spec)
-        measured = signals.measure(child, val)
+        if decision.VERSION == "lora_ver39":
+            from censor_v39 import select
+            projected = dict(val, x=drift.project(child, val["x"], serving=True),
+                             new=np.zeros(len(val["y"]), dtype=bool), projected=True)
+            measured = select(child, projected, before)
+        else:
+            measured = signals.measure(child, val)
         if measured["rmse"] >= before["rmse"] or not signals.guard(before, measured):
             cold[key] = cold["A8"]
             continue

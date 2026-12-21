@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver38](finals/records/lora_ver38.md)。沿用 R7 的 A、B，C 用爬升与下降时的气路响应识别寿命，按第一批标签切换退化速率策略。参见[新 LoRA](finals/records/lv38-abc-fleet-r16-e3-s3829.md)和[复现步骤](finals/training/trio_v38.md)。
+当前发布 [lora_ver39](finals/records/lora_ver39.md)。以 ver37 为比较基准。A、B 沿用 R7，C 在弱磨损时估计已服役时长，收到标签后结合采样间隔和气路响应更新寿命。[推荐 LoRA](finals/records/lv39-abc-wide-r16-e3-s3931.md) · [复现实验](finals/training/trio_v39.md)
 
 ## 前期比赛记录
 

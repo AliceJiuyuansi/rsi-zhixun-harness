@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver39
+
+[工业模型与配对回放](../records/lora_ver39.md) · [推荐权重](../records/lv39-abc-wide-r16-e3-s3931.md) · [复现命令](trio_v39.md)
+
+先做设备留出和速率消融，再训练三套 LoRA。paired_v39.py 比对 36 条 SDK 轨迹和实采动作，verify_fresh_v39.py 核验另 12 条完整交互。基线为 ver37 固定动作，R7 单列。
+
 ## lora_ver38
 
 [复现](trio_v38.md) · [算法报告](../records/lora_ver38.md) · [训练记录](../records/lv38-abc-fleet-r16-e3-s3829.md)

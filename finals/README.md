@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver38](records/lora_ver38.md)。沿用 R7 的 A、B，C 用爬升与下降时的气路响应识别寿命，按第一批标签切换退化速率策略。参见[新 LoRA](records/lv38-abc-fleet-r16-e3-s3829.md)和[复现步骤](training/trio_v38.md)。
+当前发布 [lora_ver39](records/lora_ver39.md)。以 ver37 为比较基准。A、B 沿用 R7，C 在弱磨损时估计已服役时长，收到标签后结合采样间隔和气路响应更新寿命。[推荐 LoRA](records/lv39-abc-wide-r16-e3-s3931.md) · [复现实验](training/trio_v39.md)
 
 ## 现场赛目录速查
 
@@ -84,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver39` | C 弱磨损寿命、首次离散间隔更新、投影复用与三组 LoRA |
 | `lora_ver38` | R7 的 A/B、C 冷启动与首次退化速率、分组风险监督 |
 | `lora_ver37` | A、B 代表样本，C 全量逐航次预测与新 LoRA |
 | `lora_ver36` | C 绝对寿命与首次观测间隔估计，重复轮与振动特征加速 |
@@ -154,6 +155,9 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
+python finals/package.py lora_ver39
+python finals/test_censor_v39.py
+python finals/test_update_v39.py
 python finals/package.py lora_ver38
 python finals/test_v38.py
 python finals/test_rate_v38.py

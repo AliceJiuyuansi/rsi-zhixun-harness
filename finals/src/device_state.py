@@ -20,8 +20,8 @@ import innovation_v33 as innovation
 import engine_v34
 import renew_v35
 import renew_v36
-import rate_v38
-import response_v38
+import update_v39
+import censor_v39
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -41,7 +41,7 @@ def menu38(head, fresh):
     if not head:
         return dict(COLD38)
     if "posterior" not in head and fresh >= 3 and "innovation" in head:
-        return {**renew_v36.SPECS, **rate_v38.SPECS}
+        return {**renew_v36.SPECS, **update_v39.SPECS}
     return menu36(head, fresh)
 
 
@@ -121,7 +121,7 @@ def fit(parent, train, spec):
             import cold_v35
             h["scale"] = cold_v35.fit(h, train, groups)
             if spec.get("response38"):
-                h["response38"] = response_v38.fit(h, train, groups)
+                h["response38"] = censor_v39.fit(h, train, groups)
         if spec.get("engine"):
             if "innovation" not in h:
                 raise ValueError("complete flight matrix required")
@@ -136,7 +136,7 @@ def fit(parent, train, spec):
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
         return child
     if (spec not in ADAPT.values() and spec not in renew_v36.SPECS.values()
-            and spec not in rate_v38.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
+            and spec not in update_v39.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
         raise ValueError("unknown policy or duplicate release")
     m = train["new"] & (x[:, 6] > 0.)
     if not m.any():
@@ -167,7 +167,7 @@ def fit(parent, train, spec):
 
 
 def _layer(method):
-    return {"arrival": renew_v36, "rate": rate_v38}.get(method, renew_v35)
+    return {"arrival": renew_v36, "rate": update_v39}.get(method, renew_v35)
 
 
 def project(model, x):
@@ -211,7 +211,7 @@ def _profile(h, x, p, z, cold, novelty, vote):
                 raise ValueError("invalid scale adjustment")
             profile = np.column_stack((profile, shift))
             if "response38" in h:
-                clock = response_v38.project(h, x, profile)
+                clock = censor_v39.project(h, x, profile)
                 if clock.shape != (len(x), 1) or not np.isfinite(clock).all():
                     raise ValueError("invalid response clock")
                 profile = np.column_stack((profile, clock))
@@ -236,7 +236,7 @@ def predict(h, p):
             if "scale" in h:
                 import cold_v35
                 ref = cold_v35.cold(h, p, base)
-                return response_v38.cold(h, p, ref) if "response38" in h else ref
+                return censor_v39.cold(h, p, ref) if "response38" in h else ref
             return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)

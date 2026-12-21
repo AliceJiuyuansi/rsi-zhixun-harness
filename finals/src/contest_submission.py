@@ -282,6 +282,13 @@ class Session:
                 if update:
                     measured, review = drift.select_update(self.meta["profile"], self.parent, child,
                                                           train, parent_score, val)
+                elif child.meta["signal_v5"].get("student"):
+                    # Reuse the exact deployment projection only if this
+                    # candidate is later adopted. A veto keeps parent data.
+                    projected = dict(val, x=drift.project(child, val["x"], serving=True), projected=True)
+                    from censor_v39 import select
+                    measured = select(child, projected, parent_score)
+                    self.candidate_data = (train, projected)
                 else:
                     measured = signals.measure(child, val)
                 value = measured[self.metric]
@@ -311,8 +318,10 @@ class Session:
                                   profiles=len(h["profiles"]), split_types=bool(h.get("types")),
                                   lifetime=bool(h["spec"].get("lifetime")),
                                   transient=h.get("carry"), student=bool(h.get("student")),
-                                  engine=("flight" if "independent" in h else
+                                  engine=("scale" if h.get("response38", {}).get("use_scale") else
+                                          "clock" if "response38" in h else "flight" if "independent" in h else
                                           "scale" if "scale" in h else h["spec"].get("engine")),
+                                  launch_selection=h.get("launch_selection"),
                                   renewal=h.get("renew_method"),
                                   steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)
@@ -507,7 +516,10 @@ class Session:
     def persist(self, key, outcome, selected):
         if hasattr(self, "transfer_data") and not self.near_deadline():
             import drift
-            drift.save_projection(self.child if key != "P" else self.parent, self.transfer_data)
+            if key == "P":
+                drift.save_projection(self.parent, self.transfer_data)
+            else:
+                drift.save_projection(self.child, getattr(self, "candidate_data", self.transfer_data))
         receipt = dict(policy=d.VERSION, new_train=self.report.get("new_train", 0), checkpoint=selected.get("sha256", self.checkpoint),
                        train=self.report["train_sha256"], val=self.report["validation_sha256"],
                        val_n=self.report["val_n"], metrics=selected.get("val", self.report["parent_metrics"]))

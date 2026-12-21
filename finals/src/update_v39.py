@@ -1,0 +1,135 @@
+"""Finite-cycle wear forecast for the first batch of fresh C training labels."""
+import numpy as np
+
+import rate_v38 as previous
+import renew_v36 as arrival
+from rate_v38 import SPECS, predict
+
+
+def _unit(x):
+    return np.clip(x, 0., 1.)
+
+
+def _interval(span, draws, width):
+    """Lag PMF of a random observation in a block sampled without replacement.
+
+    The number of earlier observations, given a selected cycle, is
+    hypergeometric. Accumulate its first 'width' probabilities by recurrence.
+    Each observation in that block is equally likely. No query counter.
+    """
+    d = np.arange(1., span)
+    term = np.r_[1., np.cumprod(np.maximum(span-draws+1.-d, 0.)/(span-d))]
+    density = term.copy()
+    for j in range(1, min(draws, width)):
+        term = np.r_[0., term[:-1]*(draws-j)*d/((span-d)*j)]
+        density += term
+    return density/density.sum()
+
+
+def prepare(parent, child, train, spec):
+    """Project a regular/irregular sampling law and fit a single wear offset."""
+    if spec not in SPECS.values():
+        raise ValueError("rate policy required")
+    arrival.prepare(parent, child, train, arrival.SPECS["A14"])
+    h = child.meta["signal_v5"]
+    h["renew_method"] = "rate"
+    info = h.get("renewal")
+    if not info:
+        return
+    valid = train["new"] & (train["x"][:, 6] > 0.)
+    x, y = train["x"][valid], train["y"][valid]
+    bottom = float(y.min())
+    if bottom > 128 or np.any(y != np.floor(y)) or np.unique(y).size != len(y):
+        # The discrete sampling prior is inappropriate for fractional,
+        # very long or mixed trajectories. Preserve the continuous model.
+        return previous.prepare(parent, child, train, spec)
+
+    gaps = np.diff(np.sort(y))
+    stride = float(gaps.mean())
+    regular = float(np.exp(-(gaps.std()/(.22*stride))**4))
+    # Nominal observation density comes from the fleet's wear phase grid.
+    # Keep spacing uncertainty even after consecutive flights.
+    count = int(bottom)
+    draws = min(count, max(1, (len(h["life"]["phase"])-1)//2-len(y)))
+    period = float(regular*stride+(1.-regular)*bottom/draws)
+    width = len(y)+1
+    lag = np.arange(1., count+1)
+    random = _interval(count, draws, width)
+    positions = stride*np.arange(1., min(count, width)+1)
+    fixed = np.exp(-.5*((lag-positions[:, None])/(.35*stride))**2).sum(0)
+    # Early in life even a run of adjacent flights may be a sparse sample.
+    # Raise confidence in the observed pace when wear is already resolved.
+    resolved = _unit((info["wear"]-3.)/2.)*_unit((.85-y.max()/h["typical"])/.15)
+    trust = regular*(.6+.35*resolved)
+    interval = (1.-trust)*random+trust*fixed/fixed.sum()
+
+    noise = max(.001, h["noise"])
+    lifetime = float(y.max()+period)
+    rate = h["kappa"]/lifetime
+    curve = np.asarray(h["life"]["curve"]).mean(0)
+
+    def profile(rul):
+        # Learn non-exponential early wear from pooled training trajectories.
+        normal = np.interp(rul/lifetime, h["life"]["phase"], curve)
+        return .5*(normal+np.exp(-rate*rul))/noise
+
+    # Treat pressure as a correlated measurement of wear, not a second
+    # independent source of lifetime evidence. Apply to both fit and query.
+    pressure = .2
+    offset = float((x[:, 1]/noise-pressure*x[:, 17]-profile(y)).mean())
+    rul = bottom-lag
+    mean = profile(rul)+offset
+    sd = np.hypot(1.+.4*regular, .05*mean)
+    prior = np.log(interval.clip(1.e-24))-np.log(sd)
+    # A low wear reading inflates the cold estimate but reduces the fitted
+    # offset. Correct this sign reversal within one sensor-resolution band.
+    import device_state
+    err = device_state.predict(parent.meta["signal_v5"], x)-y
+    center = .5*(np.median(err)+err.mean())
+    limit = max(1., 6.*noise*h["typical"])
+    shift = float(.6*(1.-regular)*np.clip(center, -limit, limit))
+    # Propagate uncertainty about the age of the first labelled flight.
+    rate_sd = float(rate*period/lifetime)
+    info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
+                                         regular_mass=float(trust), vote=float(x[:, 9].mean()),
+                                         lag=float((x[:, 16]-x[:, 15]).mean())),
+                phase_shift=shift, period=period, rate=rate, rate_sd=rate_sd,
+                regularity=regular, lifetime=lifetime, offset=offset,
+                prior=prior.tolist(), mean=mean.tolist(), sd=sd.tolist(),
+                rul=np.clip(rul+shift, 0., bottom-.5).tolist())
+
+
+def forecast(h, p, info):
+    """One independent prediction per flight, used for audit and deployment."""
+    q = p[:, 1]/max(.001, h["noise"])
+    signal = q-info["events"]["pressure"]*p[:, 17]
+    z = (signal[:, None]-info["mean"])/info["sd"]
+    odds = info["prior"]-.5*z*z
+    mass = np.exp(odds-odds.max(1, keepdims=True))
+    target = (mass*info["rul"]).sum(1)/mass.sum(1)
+    # A long-life vote and disagreement between the two response curves
+    # measure the same aging process. Recenter their joint innovation on
+    # this release, limiting the adjustment to two cycles in either direction.
+    event = info["events"]
+    slow = _unit(2.*event["vote"])
+    change = 10.*(event["vote"]-p[:, 9])+.1*(event["lag"]-p[:, 16]+p[:, 15])
+    target += np.clip(slow*change, -2., 2.)
+    heat = (p[:, 7]-info["heat"])/info["heat_sd"]
+    mode = (p[:, 2]-info["regime"])/info["radius"]
+    progress = _unit(.5+(q-info["wear"])/info["spread"])
+    support = _unit((p[:, 4]-.35)/.2)*np.exp(-.375*(heat**2+mode**2))
+    support *= 1.-info["novelty"]*(1.-progress)
+    return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
+
+
+def review(parent, child, train, before, val, original):
+    """Keep the durable veto and log which readout survived model selection."""
+    fitted = child.meta["signal_v5"].get("renewal") or {}
+    result, verdict = previous.review(parent, child, train, before, val, original)
+    active = child.meta["signal_v5"].get("renewal") or {}
+    if "events" in fitted:
+        audit = verdict["rate"]
+        audit["events"] = fitted["events"]
+        audit["active"] = bool(verdict["passed"] and verdict["validation"]
+                               and verdict.get("temporary") and "events" in active)
+    return result, verdict

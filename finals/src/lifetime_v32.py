@@ -233,12 +233,19 @@ def audit(h, train):
         actual = cold_v36.cold(h, p, reference)
         pair, names = [33, 36], ["lifetime", "flight"]
     if "response38" in h:
-        import response_v38
+        import censor_v39
         reference = actual
-        actual = response_v38.cold(h, p, reference)
-        pair, names = [35, 38], ["scale", "clock"]
+        actual = censor_v39.cold(h, p, reference)
+        pair, names = [35, 39], ["scale", "clock"]
     change = actual-reference
-    return dict(pair=pair, action=names, n=len(y),
+    diagnostic = {}
+    if "response38" in h:
+        import response_v38
+        old = response_v38.cold(h, p, reference)
+        diagnostic.update(previous_rmse=float(np.sqrt(np.mean((old-y)**2))),
+                          previous_bias=float(np.mean(old-y)),
+                          guarded=int((abs(old-actual) > 1.e-7).sum()))
+    return dict(pair=pair, action=names, n=len(y), **diagnostic,
                 active=int(np.sum(abs(change) > 1.e-7)),
                 mean_change=float(change.mean()),
                 bias=[float(np.mean(z-y)) for z in (reference, actual)],
