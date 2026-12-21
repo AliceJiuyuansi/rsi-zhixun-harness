@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver41
+
+[实验报告](../records/lora_ver41.md) · [沿用 ver40 权重](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v41.md)
+
+通过已登记的 ver40 训练包确认采样器来源，独立核对 ver41 发布包、原始回执、逐轮动作、采用结果及下一轮父模型。bench_consensus_v41、bench_shift_v41 和 audit_a41 分别检查 C 冷启动、首次更新的偏移敏感性和 A 分类稳健性。
+
 ## lora_ver40
 
 [工业模型与配对回放](../records/lora_ver40.md) · [训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v40.md)

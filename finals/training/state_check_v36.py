@@ -2,7 +2,7 @@
 def state_ok(rec):
     if not rec.get("state_reused"):
         return rec["state_saved"]
-    return (not rec["state_saved"] and rec["policy"] in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39", "lora_ver40")
+    return (not rec["state_saved"] and rec["policy"] in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41")
             and rec["outcome"] == "hold" and rec["allowed"] == ["A8"]
             and rec["selected_id"] == rec["parent_id"] and rec["reused_measurement"]
             and rec["completed_trial_steps"] == 0 and not rec["results"]

@@ -7,7 +7,7 @@ from evidence import TrainingSplit, score
 WIDTH = {"A": 96, "B": 128, "C": 239}
 # The choices per task differ in genuine fitted-model hyperparameters.
 PLANS = {
-    "A": {"A0": {"ridge": 10.0}, "A2": {"ridge": 1.0}, "A7": {"ridge": 30.0}},
+    "A": {"A0": {"ridge": 30.0}, "A2": {"ridge": 10.0}, "A7": {"ridge": 60.0}},
     "B": {"A0": {"penalty": .080, "cap": .75}, "A2": {"penalty": .075, "cap": .45}},
     "C": {"A0": {"method": "offset"}, "A7": {"family": "typed", "risk": "adaptive"},
           "A5": {"family": "typed", "risk": "pooled"},
@@ -73,6 +73,36 @@ def kernel(z, head):
     return np.exp(-head["spec"]["gamma"] * delta**2)
 
 
+def _cwru_penalty(x, scale):
+    """Training-only cost for predictions sensitive to gain tilt or speed.
+
+    Approximate weak speed changes by interpolating the powers inside
+    each spectral family. Penalize logit *changes*, keeping the original
+    observations, target means and feature centers for the actual fit.
+    """
+    safe = np.maximum(scale, .05)
+    slope = np.zeros(x.shape[1])
+    slope[:64] = np.linspace(-1., 1., 64) / safe[:64]
+    cost = len(x) * .30**2 * np.outer(slope, slope)
+    for rate in (.98, 1.02):
+        delta = np.empty_like(x)
+        for sl in (slice(0, 64), slice(64, 96)):
+            values = x[:, sl]
+            width = values.shape[1]
+            pos = np.clip((np.arange(width) + .5)*rate - .5, 0., width-1)
+            lo = pos.astype(int)
+            hi = np.minimum(lo + 1, width-1)
+            # Interpolate in power space. An arbitrary reference per row
+            # cancels when we recenter the two log spectra separately.
+            power = np.exp(values - values.max(1, keepdims=True))
+            f = pos - lo
+            shifted = np.log(np.maximum((1.-f)*power[:, lo] + f*power[:, hi], 1.e-300))
+            delta[:, sl] = shifted - shifted.mean(1, keepdims=True) - values
+        delta /= safe
+        cost += .025 * (delta.T @ delta)
+    return cost
+
+
 def fit(parent, train, spec):
     if not isinstance(train, TrainingSplit):
         raise ValueError("fitting requires a verified training split")
@@ -101,7 +131,11 @@ def fit(parent, train, spec):
         weights = np.linalg.solve(kernel(z, head) + .1*np.eye(len(z)), y - bias)
     else:
         penalty = spec["ridge"] if task == "A" else spec["penalty"] * z.size
-        weights = np.linalg.solve(z.T @ z + penalty*np.eye(z.shape[1]), z.T @ (y-bias))
+        gram = z.T @ z + penalty*np.eye(z.shape[1])
+        if task == "A" and y.sum(0).min() >= 8:
+            gram += _cwru_penalty(x, scale)
+            head["spectral_penalty"] = "tilt_speed_v41"
+        weights = np.linalg.solve(gram, z.T @ (y-bias))
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
     return child

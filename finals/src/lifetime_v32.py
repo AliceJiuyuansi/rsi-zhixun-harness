@@ -239,12 +239,11 @@ def audit(h, train):
         if h.get("renewal"):
             import update_v39
             actual = update_v39.predict(h, p, actual)
-        pair, names = [35, 40], ["scale", "clock"]
+        pair, names = [35, 41], ["scale", "clock"]
     change = actual-reference
     diagnostic = {}
     if "response38" in h:
-        import censor_v39
-        old = censor_v39.cold(h, p, reference)
+        old = censor_v40.steady(h, p, reference)
         diagnostic.update(previous_rmse=float(np.sqrt(np.mean((old-y)**2))),
                           previous_bias=float(np.mean(old-y)),
                           guarded=int((abs(old-actual) > 1.e-7).sum()))

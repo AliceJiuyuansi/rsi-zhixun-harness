@@ -17,7 +17,7 @@ def main():
     for key in ("data", "output", "weights", "tokenizer", "python"):
         cli.add_argument(key, type=Path)
     cli.add_argument("--execute", action="store_true", required=True, help="20 paid sampler calls")
-    cli.add_argument("--version", type=int, choices=(25, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40), default=25)
+    cli.add_argument("--version", type=int, choices=(25, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41), default=25)
     args = cli.parse_args()
     archive = ROOT/"dist"/f"lora_ver{args.version}.zip"
     args.version, args.policy = f"v{args.version}", "live"

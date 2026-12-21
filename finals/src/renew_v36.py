@@ -96,6 +96,11 @@ def predict(h, p, base):
         return base
     target, weight = forecast(h, p, info)
     radius = p[:, 3].clip(0.)
+    transfer = info.get("events", {}).get("transport", 0.)
+    if transfer:
+        # An inverse wear estimate can be precise around the wrong origin.
+        # Let the release-based clock move it within a fraction of a lifetime.
+        radius += transfer*np.maximum(.30*info["lifetime"]-radius, 0.)
     return base+info["gain"]*weight*np.clip(target-base, -radius, radius)
 
 

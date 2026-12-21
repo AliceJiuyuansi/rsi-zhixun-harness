@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver41
+
+[算法与回放](../finals/records/lora_ver41.md) · [沿用的训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)
+
+C 的四台设备留一首段 RMSE 从 2.948 降至 2.848。首次更新在另一组 864 个模拟偏移窗口上从 6.047 降至 5.211。A 在训练时限制转速和频响偏移对分类的影响。B 不变。实际线上成绩待评测。
+
 ## 2026-12-21 · lora_ver40
 
 [算法与回放](../finals/records/lora_ver40.md) · [本版训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)

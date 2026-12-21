@@ -64,7 +64,13 @@ def prepare(parent, child, train, spec):
     interval = (1.-trust)*random+trust*fixed/fixed.sum()
 
     noise = max(.001, h["noise"])
-    lifetime = float(y.max()+period)
+    # With sparse releases the first labelled flight can already be
+    # separated from the start by an unlabelled interval. A long-life
+    # device vote adds half of the excess spacing over one cycle.
+    vote = float(x[:, 9].mean())
+    slow, fast = _unit(vote), _unit(-vote)
+    hot = _unit((info["heat"]-1.)/2.)
+    lifetime = float(y.max()+period+.5*slow*(1.-regular)*max(0., period-1.))
     rate = h["kappa"]/lifetime
     curve = np.asarray(h["life"]["curve"]).mean(0)
 
@@ -75,12 +81,21 @@ def prepare(parent, child, train, spec):
 
     # Treat pressure as a correlated measurement of wear, not a second
     # independent source of lifetime evidence. Apply to both fit and query.
-    pressure = .2
+    pressure = float(.2+.15*hot)
     offset = float((x[:, 1]/noise-pressure*x[:, 17]-profile(y)).mean())
     rul = bottom-lag
     mean = profile(rul)+offset
-    sd = np.hypot(1.+.4*regular, .05*mean)
+    # Faster wear resolves successive flights more clearly while the
+    # pressure channel is reliable under a small operating shift.
+    sd = np.hypot(1.+.4*regular-.2*fast*(1.-.5*hot), .05*mean)
     prior = np.log(interval.clip(1.e-24))-np.log(sd)
+    # A short run of adjacent flights is possible under either cadence.
+    # Keep a sparse alternative for signals well beyond the next block.
+    if trust > 0. and stride < 2. and bottom > width:
+        sparse = dict(prior=(np.log(random.clip(1.e-24))-np.log(sd)).tolist(),
+                      mean=float(mean[width-1]), sd=float(sd[width-1]))
+    else:
+        sparse = None
     # A low wear reading inflates the cold estimate but reduces the fitted
     # offset. Correct this sign reversal within one sensor-resolution band.
     import device_state
@@ -91,7 +106,9 @@ def prepare(parent, child, train, spec):
     # Propagate uncertainty about the age of the first labelled flight.
     rate_sd = float(rate*period/lifetime)
     info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
-                                         regular_mass=float(trust), vote=float(x[:, 9].mean()),
+                                         regular_mass=float(trust), vote=vote,
+                                         conditional=True, sparse=sparse,
+                                         transport=float(_unit(x[:, 8].mean())),
                                          scale=float(x[:, 18].mean()/noise) if x.shape[1] > 18 else 0.,
                                          novelty=float(x[:, 8].mean()),
                                          lag=float((x[:, 16]-x[:, 15]).mean())),
@@ -105,14 +122,30 @@ def forecast(h, p, info):
     """One independent prediction per flight, used for audit and deployment."""
     q = p[:, 1]/max(.001, h["noise"])
     signal = q-info["events"]["pressure"]*p[:, 17]
+    event = info["events"]
+    if event.get("conditional"):
+        # Condition the measurement likelihood before integrating lag.
+        # Only relative innovations are identified by a single release.
+        scale_delta = (p[:, 18]/max(.001, h["noise"])-event["scale"]
+                       if p.shape[1] > 18 else 0.)
+        prior_delta = 2.*(p[:, 9]-event["vote"])-.1*scale_delta
+        hot = _unit((info["heat"]-1.)/2.)
+        signal += np.clip(_unit(event["vote"])*prior_delta+
+                          .2*hot*(p[:, 8]-event["novelty"]), -1., 1.)
     z = (signal[:, None]-info["mean"])/info["sd"]
     odds = info["prior"]-.5*z*z
     mass = np.exp(odds-odds.max(1, keepdims=True))
     target = (mass*info["rul"]).sum(1)/mass.sum(1)
+    sparse = event.get("sparse")
+    if sparse:
+        surprise = (signal-sparse["mean"])/sparse["sd"]
+        odds = sparse["prior"]-.5*z*z
+        mass = np.exp(odds-odds.max(1, keepdims=True))
+        alternative = (mass*info["rul"]).sum(1)/mass.sum(1)
+        target += .5*_unit(surprise-1.5)*(alternative-target)
     # A long-life vote and disagreement between the two response curves
     # measure the same aging process. Recenter their joint innovation on
     # this release, limiting the adjustment to two cycles in either direction.
-    event = info["events"]
     slow = _unit(2.*event["vote"])
     change = 10.*(event["vote"]-p[:, 9])+.1*(event["lag"]-p[:, 16]+p[:, 15])
     target += np.clip(slow*change, -2., 2.)
@@ -128,6 +161,14 @@ def forecast(h, p, info):
     progress = _unit(.5+(q-info["wear"])/info["spread"])
     support = _unit((p[:, 4]-.35)/.2)*np.exp(-.375*(heat**2+mode**2))
     support *= 1.-info["novelty"]*(1.-progress)
+    transfer = event.get("transport", 0.)
+    if transfer:
+        # On a displaced sensor baseline, use the change in wear since
+        # the release. Suppress backward readings and incompatible routes.
+        advance = _unit(.75+.5*(q-info["wear"]))
+        compatible = np.exp(-.375*(heat**2+mode**2)-(event["vote"]-p[:, 9])**2)
+        local = _unit((p[:, 4]-.25)/.25)*advance*compatible
+        support += transfer*(local-support)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
