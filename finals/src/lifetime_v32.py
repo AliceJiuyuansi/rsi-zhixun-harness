@@ -232,6 +232,11 @@ def audit(h, train):
         reference = actual
         actual = cold_v36.cold(h, p, reference)
         pair, names = [33, 36], ["lifetime", "flight"]
+    if "response38" in h:
+        import response_v38
+        reference = actual
+        actual = response_v38.cold(h, p, reference)
+        pair, names = [35, 38], ["scale", "clock"]
     change = actual-reference
     return dict(pair=pair, action=names, n=len(y),
                 active=int(np.sum(abs(change) > 1.e-7)),

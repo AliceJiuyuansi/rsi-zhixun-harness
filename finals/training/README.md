@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver38
+
+[复现](trio_v38.md) · [算法报告](../records/lora_ver38.md) · [训练记录](../records/lv38-abc-fleet-r16-e3-s3829.md)
+
+A、B 沿用 R7。训练前评估逐台留出的气路响应、退化速率与可部署候选上限。用同一父模型上的配对结果训练选择器，分开核对固定策略、真实权重回复与验收后的预测。
+
 ## lora_ver37
 
 [复现](trio_v37.md) · [模型报告](../records/lora_ver37.md) · [训练记录](../records/lv37-abc-signal-r16-e2-s3731.md)

@@ -28,11 +28,25 @@ def _artifact(directory, name):
     return load(path)
 
 
+def _bearing_paths(root):
+    """Find flat SDK checkpoints without recursive traversal. Never cache a prediction."""
+    with os.scandir(root) as files:
+        names = []
+        for f in files:
+            if f.is_dir(follow_symlinks=False):
+                return [str(p.relative_to(root)) for p in root.rglob("*.npz")]
+            if f.name.endswith(".npz"):
+                names.append(f.name)
+    return names
+
+
 def predict(sample, model_dir):
     from baselines.predict import predict as infer
     root = Path(model_dir).absolute()
     paths = (sample.context or {}).get("artifact", {}).get("checkpoint_paths")
-    if not paths:
+    if not paths and isinstance(sample.inputs, dict) and "ims_i16le_planes" in sample.inputs:
+        paths = _bearing_paths(root)
+    elif not paths:
         paths = [str(p.relative_to(root)) for p in root.rglob("*.npz")]
     (name,) = [p for p in paths if p.endswith(".npz")]
     out = infer(_artifact(root, name), sample.inputs)["outputs"]
@@ -100,7 +114,7 @@ class Session:
 
     def read_splits(self, data):
         if self.meta["profile"] == "A":
-            from a_sample_v37 import splits
+            from a_fast import splits
             return splits(self.parent, data, self.state)
         import drift
         self.transfer_data = drift.splits(self.parent, data, self.state)
@@ -151,7 +165,7 @@ class Session:
             added = cached.get("new_train", 0) if cached else int(train["new"].sum())
             self.report.update(new_train=added, new_validation=parent_score.get("fresh_n", 0))
             opts, obs = drift.menu(self.meta, self.report["train_sha256"], parent_score,
-                                   self.recent, self.rnd.round_index, added, control=36)
+                                   self.recent, self.rnd.round_index, added, control=38 if self.meta["profile"] == "C" else 36)
             if self.meta["profile"] == "C" and any(opts.values()):
                 if train is not None:
                     import control_v35
@@ -255,13 +269,13 @@ class Session:
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 fit_train = train
-                if self.meta["profile"] == "B" and not train.get("projected"):
-                    from b_sample_v37 import sample
-                    fit_train = sample(train)
-                if "sampling" in fit_train:
-                    self.report["sampling"] = fit_train["sampling"]
-                self.report["fit_rows"] = (int(fit_train["new"].sum()) if fit_train.get("projected")
-                                           else len(fit_train["y"]))
+                if self.meta["profile"] == "B":
+                    if not train.get("projected"):
+                        from b_sample_v37 import sample
+                        fit_train = sample(train)
+                        self.report["sampling"] = fit_train["sampling"]
+                    self.report["fit_rows"] = (int(fit_train["new"].sum()) if fit_train.get("projected")
+                                               else len(fit_train["y"]))
                 child = signals.fit(self.parent, fit_train, opts[key])
                 self.child = child
                 update = train.get("projected", False)

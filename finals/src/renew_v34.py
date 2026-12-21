@@ -107,6 +107,15 @@ def _relative(before, after, slack):
             and after.get("fresh_rmse", 0.) <= before.get("fresh_rmse", 0.)+slack)
 
 
+def frontier_options(info):
+    """Keep original order. Only soften a rejected standalone bound."""
+    yield True, info, 1.
+    yield True, None, 0.
+    yield False, info, 1.
+    for gain in (.75, .5, .25):
+        yield False, dict(info, support=info["support"]*gain), gain
+
+
 def review(parent, child, train, before, val, original):
     """Review the clock independently, then assess a bounded local readout."""
     import drift
@@ -146,18 +155,18 @@ def review(parent, child, train, before, val, original):
                        recovered=True, durable_rmse=measured["rmse"])
         # Recheck temporary readouts without admitting a worse long clock.
         trial = h.copy()
-        for use_curve, bound in ((True, True), (True, False), (False, True)):
+        for use_curve, cap, gain in frontier_options(life.frontier(h, train)):
             if use_curve and not carry:
                 continue
             if use_curve:
                 h["carry"] = carry
-            if bound:
-                h["frontier"] = life.frontier(h, train)
+            if cap is not None:
+                h["frontier"] = cap
             alt = drift.measure(child, val)
             if (alt["rmse"] <= before["rmse"] and alt["historic_rmse"] <= before["historic_rmse"]
                     and alt["worst_loss"] <= 1.20*before["worst_loss"]
                     and alt["fresh_rmse"] <= before["fresh_rmse"]+2.*risk):
-                verdict.update(carry=use_curve, frontier=bound)
+                verdict.update(carry=use_curve, frontier=cap is not None, frontier_gain=gain)
                 measured = alt
                 break
             h = child.meta["signal_v5"] = trial.copy()

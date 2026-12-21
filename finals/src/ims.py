@@ -33,7 +33,8 @@ def predict(model, inputs):
     # Reduce real and imaginary parts in one pass, without band temporaries.
     bands = bins.view(np.float64).reshape(128, -1)
     energy = np.einsum("ij,ij->i", bands, bands)
-    out = float(((np.log(energy + 1.e-12)-mean)/scale) @ weights)+head["bias"]
+    spectrum = np.log(energy + 1.e-12)
+    out = float(((spectrum-mean)/scale) @ weights)+head["bias"]
     life = head["max_rul"]
     out = min(life, max(0., out))
     # The status correction can only lower an estimate above the tail.
@@ -55,7 +56,7 @@ def predict(model, inputs):
     if "clock_b" in head:
         from bearing_v31 import single
         level = math.log(max(1.e-9, recent*relative/rounded))
-        return single(model, head, p, signature, level, energy)
+        return single(model, head, p, signature, level, spectrum)
     delta = 0.
     for local in head.get("bank", []):
         shift = local["offset"]

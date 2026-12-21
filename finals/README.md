@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver37](records/lora_ver37.md)。A、B 筛选代表样本，C 使用全部公开训练航次，按单次输入选择寿命估计。配套[重新训练的 LoRA](records/lv37-abc-signal-r16-e2-s3731.md)和[复现步骤](training/trio_v37.md)。
+当前发布 [lora_ver38](records/lora_ver38.md)。沿用 R7 的 A、B，C 用爬升与下降时的气路响应识别寿命，按第一批标签切换退化速率策略。参见[新 LoRA](records/lv38-abc-fleet-r16-e3-s3829.md)和[复现步骤](training/trio_v38.md)。
 
 ## 现场赛目录速查
 
@@ -17,6 +17,8 @@
 现场赛开发从 `finals/` 进入。仓库根目录另有选拔赛源码和交付资料。查旧版时先按[版本名](#选择版本)定位报告，再按报告中的微调编号核对训练记录。数据、SDK、模型、原始日志、权重路径和认证信息保存在仓库之外。
 
 ## 历史发布与实验
+
+[lora_ver37](records/lora_ver37.md)。A、B 筛选代表样本，C 使用全部公开训练航次，按单次输入选择寿命估计。配套[重新训练的 LoRA](records/lv37-abc-signal-r16-e2-s3731.md)和[复现步骤](training/trio_v37.md)。
 
 [lora_ver36](records/lora_ver36.md)。C 使用单航次寿命估计和首次观测间隔预测。A/B 减少波形解码开销，重复轮保留真实决策并单独记录 CPU 与请求时间。参见[小规模微调记录](records/lv36-abc-flight-r16-e2-s3617.md)和[复现步骤](training/trio_v36.md)。
 
@@ -82,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver38` | R7 的 A/B、C 冷启动与首次退化速率、分组风险监督 |
 | `lora_ver37` | A、B 代表样本，C 全量逐航次预测与新 LoRA |
 | `lora_ver36` | C 绝对寿命与首次观测间隔估计，重复轮与振动特征加速 |
 | `lora_ver35` | C 工况残差、短期寿命积分、分状态监督与 B 无损加速 |
@@ -151,6 +154,10 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
+python finals/package.py lora_ver38
+python finals/test_v38.py
+python finals/test_rate_v38.py
+python finals/test_response_v38.py
 python finals/package.py lora_ver37
 python finals/test_a_sample_v37.py
 python finals/test_b_sample_v37.py

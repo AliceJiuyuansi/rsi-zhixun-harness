@@ -68,8 +68,60 @@ def targets(rows):
         row["label"] = min(usable, key=lambda k: (round(scores[k], 7), k != "A8", k != "A1"))
 
 
+def teach38(book):
+    """Separate an unobservable launch target from a measurable release.
+
+    Learn the fleet preference before any target observations. For the
+    first update, compare accepted forward errors conditional on sampling
+    regularity and bias. Repeated windows of one engine get one vote.
+    The conditional rule is a teacher only. No costs enter the live ZIP.
+    """
+    cells = defaultdict(lambda: defaultdict(list))
+    for row in book:
+        if row["split"] != "train" or row["obs"].get("failed"):
+            continue
+        loss = row["effective"]
+        if "A16" in loss:
+            key, pair = "fleet", ("A12", "A16")
+        elif "A15" in loss:
+            key = "-".join(row["obs"]["control"]["regime38"][1:])
+            pair = ("A14", "A15")
+        else:
+            # Prefer the deployed local strategy when the increment is
+            # within the tolerance of the measured forward loss.
+            best = loss[row["label"]]
+            if loss["A9"] <= best+.08*max(1., best) and loss["A9"] < loss["A8"]-1.e-7:
+                row["label"] = "A9"
+            continue
+        owner = row["id"].split("-")[1]
+        cells[key][owner].append((row, pair))
+    notes = {}
+    for key, blocks in cells.items():
+        means = []
+        for rows in blocks.values():
+            costs = np.array([[r["effective"][k] for k in pair] for r, pair in rows])
+            # Winsorize individual differences so that one catastrophic
+            # episode cannot determine the whole class.
+            means.append(float(np.mean(np.clip(costs[:, 1]-costs[:, 0], -2., 2.))))
+        delta = float(np.mean(means))
+        chosen = int(delta < 0.)
+        for rows in blocks.values():
+            for row, pair in rows:
+                k = pair[chosen]
+                loss = row["effective"]
+                if loss[k] < loss["A8"]-1.e-7:
+                    row["label"] = k
+                elif row["label"] != "A8":
+                    row["ambiguous"] = True
+        notes[key] = dict(engines=len(blocks), n=sum(map(len, blocks.values())),
+                          candidate_delta=delta, selected=pair[chosen])
+    return notes
+
+
 def informative(row):
     """A veto may make hold indistinguishable from a failed training run."""
+    if row.get("ambiguous"):
+        return False
     costs = row["effective"]
     lo, hi = min(costs.values()), max(costs.values())
     if hi-lo <= .01*max(1., lo):
@@ -83,9 +135,9 @@ def informative(row):
 
 
 def build(args):
-    if decision.VERSION not in ("lora_ver36", "lora_ver37"):
+    if decision.VERSION not in ("lora_ver36", "lora_ver37", "lora_ver38"):
         raise ValueError("wrong controller version")
-    current = decision.VERSION == "lora_ver37"
+    current = decision.VERSION in ("lora_ver37", "lora_ver38")
     archive = ROOT/"dist"/(decision.VERSION+".zip")
     stamp = digest(archive.read_bytes())
     assert f"{stamp}  {archive.name}" in (ROOT/"SHA256SUMS").read_text().splitlines()
@@ -125,6 +177,9 @@ def build(args):
         book.append(dict(first, label=best, before=risk["A8"], effective=risk))
     oracle = cost_table(book)
     targets(book)
+    if decision.VERSION == "lora_ver38":
+        teacher = teach38(book)
+        (args.out/"teacher.json").write_text(json.dumps(teacher, indent=2))
     (args.out/"trace.json").write_text(selector.dump(trace))
     (args.out/"book.json").write_text(selector.dump(book))
     (args.out/"costs.json").write_text(json.dumps(oracle, indent=2))
@@ -134,6 +189,8 @@ def build(args):
     for split in ("train", "dev"):
         candidates = [r for r in book if r["split"] == split]
         quotas = (40, 112, 96, 12) if current else (48, 120, 120, 24)
+        if decision.VERSION == "lora_ver38":
+            quotas = (48, 160, 112, 12)
         for stage, cap in zip(("initial", "first", "later", "retry"), quotas):
             rows = [r for r in candidates if ("retry" if r["obs"].get("failed") else phase(r)) == stage]
             if split == "dev":
@@ -143,12 +200,17 @@ def build(args):
                 # Hold-only idle states stay in the A/B schedule. Keep all
                 # development prompts, including the ambiguous decisions.
                 rows = [r for r in rows if informative(r)]
+            if decision.VERSION == "lora_ver38" and stage == "first":
+                # Grouped supervision should preserve minority strategies.
+                # Keep distinct state IDs and limit supervised hold prompts.
+                rows = [r for k, n in (("A14", 18), ("A15", 18), ("A8", 4))
+                        for r in [v for v in rows if v["label"] == k][:n]]
             # Repeat sparse first-release and startup prompts only. Repetitions
             # never count as independent engines, examples or measured wins.
             if rows:
                 for j in range(min(cap, len(rows)*(4 if stage in ("initial", "first") else 1))):
                     r = rows[j%len(rows)]
-                    picked.append(dict(r, id=r["id"]+("-v37-" if current else "-v36-")+str(j)))
+                    picked.append(dict(r, id=r["id"]+("-v"+decision.VERSION[-2:]+"-")+str(j)))
     train = [r for r in picked if r["split"] == "train"]
     dev = [r for r in picked if r["split"] == "dev"]
     assert len({r["id"] for r in picked}) == len(picked)

@@ -250,7 +250,7 @@ def _check(parent, child, train, before, val):
                        source=source, archive=archive, latest=latest, pressure=pressure, span=span)
 
 
-def single(model, h, ref, signature, level, energy):
+def single(model, h, ref, signature, level, spectrum):
     # Cache only fitted centroids. Never retain a query or earlier prediction.
     import math
     m = h["clock_b"]
@@ -269,7 +269,7 @@ def single(model, h, ref, signature, level, energy):
             saved = model._bearing_centers = (m, *(np.asarray([c[k] for c in rows])
                                                    for k in ("centroid", "radius", "scale")))
         _, centers, radius, scale = saved
-        d = centers-np.rint(np.log(energy+1.e-12)*8).clip(-128, 127)
+        d = centers-np.rint(spectrum*8).clip(-128, 127)
         raw = np.einsum("ij,ij->i", d, d)
         dist = (raw-radius)/scale
         i = int(dist[:-1].argmin())

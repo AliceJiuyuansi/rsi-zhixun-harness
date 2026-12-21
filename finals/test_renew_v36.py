@@ -85,12 +85,20 @@ class Arrival(TestCase):
         def durable(*_):
             return metrics, dict(passed=True, validation=True, temporary=False)
         bad = dict(metrics, fresh_rmse=100.)
-        with patch("drift.score_projection", side_effect=[bad, metrics]):
-            _, verdict = arrival.review(self.model, child, t, metrics, {"x": self.p}, durable)
-        audit = verdict["arrival"]
-        self.assertEqual(audit["trials"][0]["rejected"], ["fresh_rmse"])
-        self.assertEqual(audit["reason"], "accepted")
-        self.assertEqual(child.meta["signal_v5"]["renewal"]["gain"], .75)
+        # The original four-step schedule and R7's eight-step schedule
+        # have different second gains. Check both exactly.
+        from pathlib import Path
+        from runpy import run_path
+        archived = Path(__file__).parent/"variants/lora_ver37/src/renew_v36.py"
+        for review, expected in ((run_path(str(archived))["review"], .75),
+                                 (arrival.review, .875)):
+            candidate = deepcopy(child)
+            with patch("drift.score_projection", side_effect=[bad, metrics]):
+                _, verdict = review(self.model, candidate, t, metrics, {"x": self.p}, durable)
+            audit = verdict["arrival"]
+            self.assertEqual(audit["trials"][0]["rejected"], ["fresh_rmse"])
+            self.assertEqual(audit["reason"], "accepted")
+            self.assertEqual(candidate.meta["signal_v5"]["renewal"]["gain"], expected)
 
 
 if __name__ == "__main__":

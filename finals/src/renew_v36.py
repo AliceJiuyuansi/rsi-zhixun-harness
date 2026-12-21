@@ -146,7 +146,7 @@ def review(parent, child, train, before, val, original):
     base = drift.corrected(child.meta, val["x"])
     h["renewal"] = info
     increment = predict(h, val["x"], base)-base
-    for gain in (1., .75, .5, .25):
+    for gain in (1., .875, .75, .625, .5, .375, .25, .125):
         trial = drift.score_projection(h, val, base+gain*increment)
         rejected = [k for k, ceiling in bound.items() if trial[k] > ceiling+1.e-8]
         audit["trials"].append(dict(gain=gain, metrics=_metrics(trial), rejected=rejected))

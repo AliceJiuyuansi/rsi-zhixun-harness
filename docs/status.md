@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-21 · lora_ver38
+
+[算法与回放](../finals/records/lora_ver38.md) · [权重训练](../finals/records/lv38-abc-fleet-r16-e3-s3829.md)
+
+沿用 R7 的 A、B。C 冷启动按单航次工况和气路响应选择寿命估计，第一次拿到标签后由新 LoRA 在原策略、退化速率后验和保留父模型间选择。36 条公开训练设备回放中，S1 从 3.4662 降到 3.1254，S2 从 3.1886 降到 3.1414，S3 略好，S4 和 S5 持平。S2 高估偏差仍需改善。未提交正式评测。
+
 ## 2026-12-21 · lora_ver37
 
 [现场赛记录](../finals/records/lora_ver37.md) · [新 LoRA](../finals/records/lv37-abc-signal-r16-e2-s3731.md)

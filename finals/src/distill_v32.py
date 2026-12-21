@@ -145,8 +145,8 @@ def predict(model, inputs, *, exact=False, audit=None):
     if not deferred:
         return float(model.predict(x)[0])
     p, z, risk, used = _state(model, h, x, exact)
-    if ((("engine" in h or "independent" in h) and "posterior" not in h)
-            or (h.get("renew_method") == "arrival" and h.get("renewal"))):
+    if ((("engine" in h or "independent" in h or "response38" in h) and "posterior" not in h)
+            or (h.get("renew_method") in ("arrival", "rate") and h.get("renewal"))):
         # All channel responses are available to the selected cold estimator.
         x[0, 219:255] = sysid.observe(signal, count, **deferred)
         if audit is not None:

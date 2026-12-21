@@ -48,6 +48,8 @@ def schedule(args):
 
 def fixed(obs, initial, update):
     want = initial if obs.get("signal") == "init" else update
+    if want == "rate":
+        want = "rate" if "rate" in obs["choices"] else "local"
     if want in ("arrival", "arrival-balance"):
         later = "balance" if want == "arrival-balance" else "local"
         want = "arrival" if "arrival" in obs["choices"] else later
@@ -204,9 +206,9 @@ if __name__ == "__main__":
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--make-baseline", action="store_true")
     source.add_argument("--reference", type=Path)
-    cli.add_argument("--candidate", choices=("v34", "v35", "v36", "v37"), default="v34")
-    cli.add_argument("--initial", choices=("flight", "scale", "health", "curve", "robust", "lifetime"), default="curve")
-    cli.add_argument("--update", choices=("arrival", "arrival-balance", "carry", "local", "balance", "pace"), default="carry")
+    cli.add_argument("--candidate", choices=("v34", "v35", "v36", "v37", "v38"), default="v34")
+    cli.add_argument("--initial", choices=("clock", "flight", "scale", "health", "curve", "robust", "lifetime"), default="curve")
+    cli.add_argument("--update", choices=("rate", "arrival", "arrival-balance", "carry", "local", "balance", "pace"), default="carry")
     cli.add_argument("--group", choices=SEEDS, default="all")
     cli.add_argument("--workers", type=int, choices=range(1, 9), default=1)
     cli.add_argument("--worker", type=int, help=SUPPRESS)

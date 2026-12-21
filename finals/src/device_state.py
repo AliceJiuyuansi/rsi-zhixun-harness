@@ -19,7 +19,9 @@ import lifetime_v32 as life
 import innovation_v33 as innovation
 import engine_v34
 import renew_v35
-import renew_v37
+import renew_v36
+import rate_v38
+import response_v38
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -32,21 +34,32 @@ COLD36 = {**COLD35, "A13": dict(INITIAL["A1"], independent=True)}
 ADAPT = {**UPDATE, **renew_v35.SPECS}
 
 
+COLD38 = {"A12": COLD35["A12"], "A16": dict(COLD35["A12"], response38=True)}
+
+
+def menu38(head, fresh):
+    if not head:
+        return dict(COLD38)
+    if "posterior" not in head and fresh >= 3 and "innovation" in head:
+        return {**renew_v36.SPECS, **rate_v38.SPECS}
+    return menu36(head, fresh)
+
+
 def menu36(head, fresh):
     """Independent arrival requires a first batch, never a later release."""
     if not head:
-        # Flight includes scale as its low-support limit. Keep scale as an
-        # offline ablation, never present duplicate methods to the policy.
-        return {k: COLD36[k] for k in ('A1', 'A13')}
+        return {k: COLD36[k] for k in ("A1", "A13")}
     menu = {k: ADAPT[k] for k in ("A1", "A9", "A10")}
     if "posterior" not in head and fresh >= 3 and "innovation" in head:
-        menu.update(renew_v37.SPECS)
+        menu.update(renew_v36.SPECS)
     return menu
 
 WIDTH = 17
 
 
 def projection_width(head):
+    if "response38" in head:
+        return WIDTH+3
     if "independent" in head:
         return WIDTH+4
     if "scale" in head:
@@ -63,7 +76,8 @@ def fit(parent, train, spec):
         raise ValueError("verified training split required")
     x, y = train["x"], train["y"]
     if not train.get("projected"):
-        if spec not in INITIAL.values() and spec not in COLD.values() and spec not in COLD36.values():
+        if (spec not in INITIAL.values() and spec not in COLD.values()
+                and spec not in COLD36.values() and spec not in COLD38.values()):
             raise ValueError("unknown fleet policy")
         child = core.fit(parent, train, core.INITIAL["A7"])
         h = child.meta["signal_v5"]
@@ -106,6 +120,8 @@ def fit(parent, train, spec):
                 raise ValueError("complete flight matrix required")
             import cold_v35
             h["scale"] = cold_v35.fit(h, train, groups)
+            if spec.get("response38"):
+                h["response38"] = response_v38.fit(h, train, groups)
         if spec.get("engine"):
             if "innovation" not in h:
                 raise ValueError("complete flight matrix required")
@@ -119,7 +135,8 @@ def fit(parent, train, spec):
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
         return child
-    if (spec not in ADAPT.values() and spec not in renew_v37.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
+    if (spec not in ADAPT.values() and spec not in renew_v36.SPECS.values()
+            and spec not in rate_v38.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
         raise ValueError("unknown policy or duplicate release")
     m = train["new"] & (x[:, 6] > 0.)
     if not m.any():
@@ -144,9 +161,13 @@ def fit(parent, train, spec):
     h["consumed"].extend(k.hex() for k, used in zip(train.get("keys", ()), m) if used)
     h["train"] = train["sha256"]
     if spec.get("renew"):
-        layer = renew_v37 if spec.get("renew36") else renew_v35
+        layer = _layer(spec["renew"])
         layer.prepare(parent, child, train, spec)
     return child
+
+
+def _layer(method):
+    return {"arrival": renew_v36, "rate": rate_v38}.get(method, renew_v35)
 
 
 def project(model, x):
@@ -189,6 +210,11 @@ def _profile(h, x, p, z, cold, novelty, vote):
             if shift.shape != (len(x),) or not np.isfinite(shift).all():
                 raise ValueError("invalid scale adjustment")
             profile = np.column_stack((profile, shift))
+            if "response38" in h:
+                clock = response_v38.project(h, x, profile)
+                if clock.shape != (len(x), 1) or not np.isfinite(clock).all():
+                    raise ValueError("invalid response clock")
+                profile = np.column_stack((profile, clock))
         if "engine" in h:
             extra = engine_v34.project(h, x, profile)
             if extra.shape != (len(x), engine_v34.WIDTH) or not np.isfinite(extra).all():
@@ -206,18 +232,18 @@ def predict(h, p):
             base = innovation.cold(h, p, life.cold(h, p))
             if "independent" in h:
                 import cold_v36
-                import cold_v37
-                return cold_v37.predict(h, p, cold_v36.cold(h, p, base))
+                return cold_v36.cold(h, p, base)
             if "scale" in h:
                 import cold_v35
-                return cold_v35.cold(h, p, base)
+                ref = cold_v35.cold(h, p, base)
+                return response_v38.cold(h, p, ref) if "response38" in h else ref
             return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
     if h.get("bridge") and h.get("limit_only") and h.get("limit"):
         base = health_v29.bridge(h, p, base)
     base = life.constrain(h.get("frontier"), p, life.read(h, p, base))
-    layer = renew_v37 if h.get("renew_method") == "arrival" else renew_v35
+    layer = _layer(h.get("renew_method"))
     return layer.predict(h, p, base) if h.get("renewal") else base
 
 
@@ -321,7 +347,7 @@ def _limit_safe(before, alt):
 
 def review(parent, child, train, before, val):
     if child.meta["signal_v5"].get("renew_method"):
-        layer = renew_v37 if child.meta["signal_v5"]["renew_method"] == "arrival" else renew_v35
+        layer = _layer(child.meta["signal_v5"]["renew_method"])
         return layer.review(parent, child, train, before, val, _legacy_review)
     return _legacy_review(parent, child, train, before, val)
 

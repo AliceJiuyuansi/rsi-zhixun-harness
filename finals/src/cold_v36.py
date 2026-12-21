@@ -107,5 +107,9 @@ def cold(h, p, base):
     reference = cold_v35.cold({"scale": True, "max_rul": h["max_rul"]},
                               np.column_stack((p[:, :18], p[:, 20])), base)
     gap = np.clip(p[:, 18]-reference, -4., 4.)
-    adjusted = np.clip(reference+p[:, 19]*gap, 0., h["max_rul"])
+    # The operating-point calibration is local to this flight. Do not undo
+    # it when the population clock moves in the opposite direction.
+    delta = p[:, 19]*gap
+    conflict = delta*(reference-base) < -1.e-8
+    adjusted = np.clip(reference+np.where(conflict, 0., delta), 0., h["max_rul"])
     return np.where(p[:, 6], adjusted, base)

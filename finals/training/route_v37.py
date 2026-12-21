@@ -18,7 +18,7 @@ def run(args):
     seed = manifest["jobs"][0]["seed"]
     batch = []
     for d in range(4):
-        folder = args.replay/f"s{seed}-d{d}-v37"
+        folder = args.replay/f"s{seed}-d{d}-v{args.version}"
         assert (folder/"zip.sha256").read_text().strip() == stamp
         rows = list(map(json.loads, (folder/"rounds.jsonl").read_text().splitlines()))
         for i in (0, 2):
@@ -46,5 +46,6 @@ if __name__ == "__main__":
     for name in ("data", "replay", "weights", "python", "tokenizer", "output"):
         cli.add_argument(name, type=Path)
     cli.add_argument("--execute", action="store_true", help="eight billed PyTRiO samples")
-    cli.set_defaults(policy="live", version="37")
+    cli.add_argument("--version", choices=("37", "38"), default="37")
+    cli.set_defaults(policy="live")
     run(cli.parse_args())

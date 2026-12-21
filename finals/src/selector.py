@@ -159,8 +159,8 @@ def names(obs):
     if obs["task"] == "B" and (obs.get("bearing") or "A4" in obs["choices"]):
         return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
-        extra = ({"A13": "flight", "A12": "scale", "A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
-                 else {"A9": "local", "A10": "balance", "A11": "pace", "A14": "arrival"})
+        extra = ({"A16": "clock", "A13": "flight", "A12": "scale", "A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
+                 else {"A9": "local", "A10": "balance", "A11": "pace", "A14": "arrival", "A15": "rate"})
         return dict(mapping, **extra, A1="lifetime" if obs["signal"] == "init" else "carry",
                     A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
@@ -294,7 +294,23 @@ def transfer_messages(obs):
                 body["x"] = [round(obs["val"], 3)] + obs.get("fleet", [])
                 if task == "A":
                     body["x"] += [None if a is None else round(a, 2) for a in obs["recall"]]
-        if obs.get("robust") and (task == "C" or (task == "B" and "retry" in body)) and kind != "hold":
+        if task == "B" and obs.get("lean") and kind != "hold":
+            # Preserve the order and precision of all measurements. Store the
+            # already-rounded deltas in tenths of a minute, also on retries.
+            if update:
+                body["batch"] = "retry" if obs.get("failed") else "new"
+                for i in (1, 3):
+                    body["x"][i] = round(10 * body["x"][i])
+                if "base" in body:
+                    body["base"][0] = round(10 * body["base"][0])
+                    # bearing_v31.evidence already rounds these fields at source.
+                    factors = (1, 1, 10, 100, 10, 100)
+                    body["wear"] = [round(v*s) for v, s in zip(body["wear"], factors, strict=True)]
+                    if body["base"] == body["x"][1:3]:
+                        del body["base"]
+            body.pop("rule")
+            body["reply"] = "只输出候选名"
+        elif obs.get("robust") and (task == "C" or (task == "B" and "retry" in body)) and kind != "hold":
             body.pop("rule")
             body["reply"] = "选一个候选英文名。只写名字，不要分析或解释。"
         return [dict(role="user", content=dump(body))]

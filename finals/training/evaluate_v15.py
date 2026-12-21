@@ -25,7 +25,7 @@ def service(args):
         command.append("--short-retry")
     if version in ("21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "34"):
         command.append("--short-c")
-    if version in ("36", "37"):
+    if version in ("36", "37", "38"):
         command.extend(["--short-c", "--short-retry", "--short-hold"])
     if args.weights:
         command.extend(["--weights", args.weights])
