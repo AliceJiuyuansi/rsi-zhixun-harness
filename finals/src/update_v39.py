@@ -87,11 +87,13 @@ def prepare(parent, child, train, spec):
     err = device_state.predict(parent.meta["signal_v5"], x)-y
     center = .5*(np.median(err)+err.mean())
     limit = max(1., 6.*noise*h["typical"])
-    shift = float(.6*(1.-regular)*np.clip(center, -limit, limit))
+    shift = float((.6+.2*(1.-info["novelty"]))*(1.-regular)*np.clip(center, -limit, limit))
     # Propagate uncertainty about the age of the first labelled flight.
     rate_sd = float(rate*period/lifetime)
     info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
                                          regular_mass=float(trust), vote=float(x[:, 9].mean()),
+                                         scale=float(x[:, 18].mean()/noise) if x.shape[1] > 18 else 0.,
+                                         novelty=float(x[:, 8].mean()),
                                          lag=float((x[:, 16]-x[:, 15]).mean())),
                 phase_shift=shift, period=period, rate=rate, rate_sd=rate_sd,
                 regularity=regular, lifetime=lifetime, offset=offset,
@@ -114,6 +116,13 @@ def forecast(h, p, info):
     slow = _unit(2.*event["vote"])
     change = 10.*(event["vote"]-p[:, 9])+.1*(event["lag"]-p[:, 16]+p[:, 15])
     target += np.clip(slow*change, -2., 2.)
+    # Compare operating shifts within this device, not with the source mean.
+    long = _unit(event["vote"])
+    short = _unit(-event["vote"])
+    scale = p[:, 18]/max(.001, h["noise"]) if p.shape[1] > 18 else 0.
+    drift = np.clip(scale-event["scale"], -1., 1.)
+    novelty = p[:, 8]-event["novelty"]
+    target += long*drift - short*(1.-info["regularity"])*(.75 + 2.*novelty)*(1.-_unit(4.*event["novelty"]))
     heat = (p[:, 7]-info["heat"])/info["heat_sd"]
     mode = (p[:, 2]-info["regime"])/info["radius"]
     progress = _unit(.5+(q-info["wear"])/info["spread"])
@@ -126,6 +135,33 @@ def review(parent, child, train, before, val, original):
     """Keep the durable veto and log which readout survived model selection."""
     fitted = child.meta["signal_v5"].get("renewal") or {}
     result, verdict = previous.review(parent, child, train, before, val, original)
+    if ("events" in fitted and not verdict["passed"]
+            and "scale" in parent.meta["signal_v5"] and train["new"].sum() <= 5
+            and "posterior" not in parent.meta["signal_v5"]
+            and not parent.meta["signal_v5"].get("renewal")):
+        # If a permanent clock cannot be trusted, score a short-lived
+        # overlay on the unchanged parent. No rejected clock statistics
+        # or consumed keys are retained. All labels remain available
+        # for the permanent update after the next training release.
+        import drift
+        frozen = dict(parent.meta["signal_v5"], renewal=fitted,
+                      renew_method="rate", train=train["sha256"])
+        previous_fit = child.meta["signal_v5"]
+        child.meta["signal_v5"] = frozen
+        limits = arrival.limits(before, fitted)
+        for gain in (1., .75, .5, .25):
+            fitted["gain"] = gain
+            trial = drift.measure(child, val)
+            if all(trial[k] <= cap+1.e-8 for k, cap in limits.items()):
+                result = trial
+                verdict["rate"].update(gain=gain, limits=limits, overlay=True,
+                                       reason="temporary_only", reference=arrival._metrics(before),
+                                       durable_reason=verdict["reason"], metrics=arrival._metrics(trial))
+                verdict.update(temporary=True, renew="rate", passed=True,
+                               validation=True, reason="overlay", risk=None)
+                break
+        else:
+            child.meta["signal_v5"] = previous_fit
     active = child.meta["signal_v5"].get("renewal") or {}
     if "events" in fitted:
         audit = verdict["rate"]

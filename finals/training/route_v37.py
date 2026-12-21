@@ -46,6 +46,6 @@ if __name__ == "__main__":
     for name in ("data", "replay", "weights", "python", "tokenizer", "output"):
         cli.add_argument(name, type=Path)
     cli.add_argument("--execute", action="store_true", help="eight billed PyTRiO samples")
-    cli.add_argument("--version", choices=("37", "38", "39"), default="37")
+    cli.add_argument("--version", choices=("37", "38", "39", "40"), default="37")
     cli.set_defaults(policy="live")
     run(cli.parse_args())

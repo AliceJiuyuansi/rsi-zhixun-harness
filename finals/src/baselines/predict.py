@@ -17,12 +17,18 @@ def _cwru(model, head, inputs):
     if (model.meta["paths"] != CW_SCHEMA or not isinstance(inputs, dict)
             or inputs.keys() != {"cwru_f64le"}):
         raise ValueError("expected CWRU waveform")
-    from signals import features
     signal = decode_signal(inputs)
     x = signal - signal.mean()
-    if not np.square(x).sum():
+    squared = x*x
+    if not squared.sum():
         raise ValueError("constant vibration signal")
-    bands = features(signal, None)
+    # Same reductions as signals.features, with one centering and one
+    # squared waveform per request. Only the first 128 envelope bins count.
+    power = np.abs(np.fft.rfft(x)[1:])**2
+    envelope = np.abs(np.fft.rfft(squared)[1:129])**2
+    bands = np.concatenate((power.reshape(64, 8).sum(1), envelope.reshape(32, 4).sum(1)))
+    bands += 1.e-12
+    np.log(bands, out=bands)
     if not np.isfinite(bands).all():
         raise ValueError("invalid CWRU spectrum")
     # Keep only immutable checkpoint arrays between requests. The order of

@@ -21,7 +21,8 @@ import engine_v34
 import renew_v35
 import renew_v36
 import update_v39
-import censor_v39
+import censor_v40
+import terminal_v40 as terminal
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -121,7 +122,7 @@ def fit(parent, train, spec):
             import cold_v35
             h["scale"] = cold_v35.fit(h, train, groups)
             if spec.get("response38"):
-                h["response38"] = censor_v39.fit(h, train, groups)
+                h["response38"] = censor_v40.fit(h, train, groups)
         if spec.get("engine"):
             if "innovation" not in h:
                 raise ValueError("complete flight matrix required")
@@ -141,8 +142,10 @@ def fit(parent, train, spec):
     m = train["new"] & (x[:, 6] > 0.)
     if not m.any():
         raise ValueError("no new gas observations")
+    parent = durable(parent)
     child = deepcopy(parent)
     h = child.meta["signal_v5"]
+    h.pop("terminal", None)
     h.pop("renewal", None)
     h.pop("renew_method", None)
     h.pop("bridge", None)
@@ -160,6 +163,7 @@ def fit(parent, train, spec):
     h["limit_only"] = False
     h["consumed"].extend(k.hex() for k, used in zip(train.get("keys", ()), m) if used)
     h["train"] = train["sha256"]
+    terminal.accumulate(h, x[m], y[m])
     if spec.get("renew"):
         layer = _layer(spec["renew"])
         layer.prepare(parent, child, train, spec)
@@ -211,7 +215,7 @@ def _profile(h, x, p, z, cold, novelty, vote):
                 raise ValueError("invalid scale adjustment")
             profile = np.column_stack((profile, shift))
             if "response38" in h:
-                clock = censor_v39.project(h, x, profile)
+                clock = censor_v40.project(h, x, profile)
                 if clock.shape != (len(x), 1) or not np.isfinite(clock).all():
                     raise ValueError("invalid response clock")
                 profile = np.column_stack((profile, clock))
@@ -236,7 +240,8 @@ def predict(h, p):
             if "scale" in h:
                 import cold_v35
                 ref = cold_v35.cold(h, p, base)
-                return censor_v39.cold(h, p, ref) if "response38" in h else ref
+                readout = censor_v40.cold(h, p, ref) if "response38" in h else ref
+                return update_v39.predict(h, p, readout) if h.get("renewal") else readout
             return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
@@ -244,7 +249,8 @@ def predict(h, p):
         base = health_v29.bridge(h, p, base)
     base = life.constrain(h.get("frontier"), p, life.read(h, p, base))
     layer = _layer(h.get("renew_method"))
-    return layer.predict(h, p, base) if h.get("renewal") else base
+    result = layer.predict(h, p, base) if h.get("renewal") else base
+    return terminal.apply(h["terminal"], p, result) if "terminal" in h else result
 
 
 def transfer(h, x, y, method):
@@ -345,11 +351,37 @@ def _limit_safe(before, alt):
             and alt.get("fresh_rmse", 0.) <= before.get("fresh_rmse", 0.)+2.)
 
 
+def durable(parent):
+    # A temporary forecast can be published without committing a clock.
+    # Keep the original labels outstanding until the durable fit succeeds.
+    h = parent.meta["signal_v5"]
+    if "terminal" in h:
+        # Strip only the temporary terminal readout. Sufficient statistics
+        # remain available to the next fit, unchanged by model selection.
+        reference = deepcopy(parent)
+        reference.meta["signal_v5"].pop("terminal")
+        return reference
+    if "posterior" in h or not h.get("renewal"):
+        return parent
+    reference = deepcopy(parent)
+    head = reference.meta["signal_v5"]
+    head.pop("renewal")
+    head.pop("renew_method", None)
+    return reference
+
+
 def review(parent, child, train, before, val):
+    reference = durable(parent)
+    if reference is not parent:
+        import drift
+        parent = reference
+        before = drift.measure(parent, val)
     if child.meta["signal_v5"].get("renew_method"):
         layer = _layer(child.meta["signal_v5"]["renew_method"])
-        return layer.review(parent, child, train, before, val, _legacy_review)
-    return _legacy_review(parent, child, train, before, val)
+        result, verdict = layer.review(parent, child, train, before, val, _legacy_review)
+    else:
+        result, verdict = _legacy_review(parent, child, train, before, val)
+    return terminal.select(child, val, result, verdict, before)
 
 
 def _legacy_review(parent, child, train, before, val):

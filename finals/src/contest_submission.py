@@ -28,7 +28,7 @@ def _artifact(directory, name):
     return load(path)
 
 
-def _bearing_paths(root):
+def _checkpoint_paths(root):
     """Find flat SDK checkpoints without recursive traversal. Never cache a prediction."""
     with os.scandir(root) as files:
         names = []
@@ -42,12 +42,11 @@ def _bearing_paths(root):
 
 def predict(sample, model_dir):
     from baselines.predict import predict as infer
-    root = Path(model_dir).absolute()
+    root = (model_dir if isinstance(model_dir, Path) and model_dir.is_absolute()
+            else Path(model_dir).absolute())
     paths = (sample.context or {}).get("artifact", {}).get("checkpoint_paths")
-    if not paths and isinstance(sample.inputs, dict) and "ims_i16le_planes" in sample.inputs:
-        paths = _bearing_paths(root)
-    elif not paths:
-        paths = [str(p.relative_to(root)) for p in root.rglob("*.npz")]
+    if not paths:
+        paths = _checkpoint_paths(root)
     (name,) = [p for p in paths if p.endswith(".npz")]
     out = infer(_artifact(root, name), sample.inputs)["outputs"]
     if sample.task == "classification":
@@ -282,6 +281,13 @@ class Session:
                 if update:
                     measured, review = drift.select_update(self.meta["profile"], self.parent, child,
                                                           train, parent_score, val)
+                elif child.meta["signal_v5"].get("bearing"):
+                    # At IMS startup the parent had no reusable projection.
+                    # Use the child's exact validation projection for both
+                    # the RMSE/quantile review and eventual state, once.
+                    projected = dict(val, x=drift.project(child, val["x"], serving=True), projected=True)
+                    measured = drift.measure(child, projected)
+                    self.candidate_data = (train, projected)
                 elif child.meta["signal_v5"].get("student"):
                     # Reuse the exact deployment projection only if this
                     # candidate is later adopted. A veto keeps parent data.
@@ -322,6 +328,7 @@ class Session:
                                           "clock" if "response38" in h else "flight" if "independent" in h else
                                           "scale" if "scale" in h else h["spec"].get("engine")),
                                   launch_selection=h.get("launch_selection"),
+                                  provisional="posterior" not in h and bool(h.get("renewal")),
                                   renewal=h.get("renew_method"),
                                   steps=1 if update else 2+len(h["profiles"]))
                 d.encode(result)

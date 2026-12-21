@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver40
+
+[工业模型与配对回放](../records/lora_ver40.md) · [训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v40.md)
+
+先核验工业模型、采样规律与临时预测验收，再重训 LoRA。verify_v40.py 支持以 ver39 或 ver37 固定动作作为基准，通过回执核对真实采样和检查点。
+
 ## lora_ver39
 
 [工业模型与配对回放](../records/lora_ver39.md) · [推荐权重](../records/lv39-abc-wide-r16-e3-s3931.md) · [复现命令](trio_v39.md)

@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-21 · lora_ver40
+
+[算法与回放](../finals/records/lora_ver40.md) · [本版训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)
+
+固定动作下，C 的 36 条配对轨迹整体 RMSE 从 ver39 的 2.162 降至 2.086，另 12 条从 2.466 降至 2.361。首次更新的 996 个随机窗口中，S2 从 3.332 降至 3.127。 以上均来自四台训练设备的重复留出，正式效果待验证。
+
 ## 2026-12-21 · lora_ver39
 
 [算法与回放](../finals/records/lora_ver39.md) · [本次推荐权重](../finals/records/lv39-abc-wide-r16-e3-s3931.md)

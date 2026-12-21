@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver39](finals/records/lora_ver39.md)。以 ver37 为比较基准。A、B 沿用 R7，C 在弱磨损时估计已服役时长，收到标签后结合采样间隔和气路响应更新寿命。[推荐 LoRA](finals/records/lv39-abc-wide-r16-e3-s3931.md) · [复现实验](finals/training/trio_v39.md)
+当前发布 [lora_ver40](finals/records/lora_ver40.md)。C 收缩不确定的寿命估计，分开验收短期和长期更新，高磨损时直接估计退化速率。A、B 复用已有计算。[本版 LoRA](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v40.md)
 
 ## 前期比赛记录
 

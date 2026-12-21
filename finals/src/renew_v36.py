@@ -103,11 +103,17 @@ def _metrics(values):
     return {k: float(values[k]) for k in METRICS if k in values}
 
 
-def limits(anchor, info):
+def limits(anchor, info, *, durable_passed=False):
     """Protect the historical clock, discounting a noisy single fresh row."""
     out = dict(rmse=1.20*anchor["rmse"], worst_loss=1.40*anchor["worst_loss"])
     if "historic_rmse" in anchor:
-        out["historic_rmse"] = 1.04*anchor["historic_rmse"]
+        # A diffuse cadence increases the uncertainty of the latest
+        # interval. Allow an extra 0..4% on the temporary rate readout
+        # alone. The durable fit, fresh data and worst group keep vetoes.
+        slack = 0.
+        if durable_passed and "events" in info:
+            slack = .04*(1.-info["regularity"])
+        out["historic_rmse"] = (1.04+slack)*anchor["historic_rmse"]
     if "fresh_rmse" in anchor:
         n = max(1, anchor.get("fresh_n", 1))
         out["fresh_rmse"] = anchor["fresh_rmse"]+.8*info["width"]/np.sqrt(n)
@@ -143,7 +149,7 @@ def review(parent, child, train, before, val, original):
 
     # These are fixed readouts of ONE training fit, not extra training runs.
     # Evaluate one vector of increments and reuse it at each discrete gain.
-    bound = limits(measured, info)
+    bound = limits(measured, info, durable_passed=True)
     audit.update(limits=bound, lifetime=info["lifetime"], period=info["period"],
                  rate=info["rate"])
     base = drift.corrected(child.meta, val["x"])

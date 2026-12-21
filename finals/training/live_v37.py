@@ -48,6 +48,6 @@ if __name__ == "__main__":
     for name in ("data", "replay", "weights", "python", "tokenizer", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--job", type=int, help="alternate zero-based job index")
-    parser.add_argument("--version", choices=("37", "38", "39"), default="37")
+    parser.add_argument("--version", choices=("37", "38", "39", "40"), default="37")
     parser.add_argument("--execute", action="store_true", help="without this flag only audit a saved replay")
     main(parser.parse_args())
