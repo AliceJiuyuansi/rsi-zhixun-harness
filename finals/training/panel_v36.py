@@ -136,9 +136,9 @@ def informative(row):
 
 
 def build(args):
-    if decision.VERSION not in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47"):
+    if decision.VERSION not in ("lora_ver36", "lora_ver37", "lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48"):
         raise ValueError("wrong controller version")
-    current = decision.VERSION in ("lora_ver37", "lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47")
+    current = decision.VERSION in ("lora_ver37", "lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48")
     archive = ROOT/"dist"/(decision.VERSION+".zip")
     stamp = digest(archive.read_bytes())
     assert f"{stamp}  {archive.name}" in (ROOT/"SHA256SUMS").read_text().splitlines()
@@ -178,12 +178,12 @@ def build(args):
         book.append(dict(first, label=best, before=risk["A8"], effective=risk))
     oracle = cost_table(book)
     targets(book)
-    if decision.VERSION in ("lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47"):
+    if decision.VERSION in ("lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48"):
         tail = getattr(args, "continuation", "local")
-        if tail != "local" and decision.VERSION not in ("lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47"):
+        if tail != "local" and decision.VERSION not in ("lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48"):
             raise ValueError("alternative continuation requires v39")
         teacher = teach38(book, continuation="A10" if tail == "balance" else "A9")
-        if decision.VERSION in ("lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47"):
+        if decision.VERSION in ("lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48"):
             teacher["continuation"] = tail
             if getattr(args, "stratified", False):
                 teacher["first_release"] = "wide"
@@ -197,7 +197,7 @@ def build(args):
     for split in ("train", "dev"):
         candidates = [r for r in book if r["split"] == split]
         quotas = (40, 112, 96, 12) if current else (48, 120, 120, 24)
-        if decision.VERSION in ("lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47"):
+        if decision.VERSION in ("lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48"):
             quotas = (48, 160, 112, 12)
         for stage, cap in zip(("initial", "first", "later", "retry"), quotas):
             rows = [r for r in candidates if ("retry" if r["obs"].get("failed") else phase(r)) == stage]
@@ -208,7 +208,7 @@ def build(args):
                 # Hold-only idle states stay in the A/B schedule. Keep all
                 # development prompts, including the ambiguous decisions.
                 rows = [r for r in rows if informative(r)]
-            if decision.VERSION in ("lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47") and stage == "first":
+            if decision.VERSION in ("lora_ver38", "lora_ver39", "lora_ver40", "lora_ver41", "lora_ver42", "lora_ver43", "lora_ver44", "lora_ver45", "lora_ver46", "lora_ver47", "lora_ver48") and stage == "first":
                 # Grouped supervision should preserve minority strategies.
                 # Keep distinct state IDs and limit supervised hold prompts.
                 limits = (("A14", 18), ("A15", 18), ("A8", 4))

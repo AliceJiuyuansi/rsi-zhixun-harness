@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver47](records/lora_ver47.md)。A 直接从波形提取冲击和周期特征，复核内外圈故障。C 在首次更新时用两种磨损测量估计剩余寿命。B 和 LoRA 权重保持不变。[LoRA 训练记录](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v47.md)
+当前发布 [lora_ver48](records/lora_ver48.md)。C 首次更新按设备估计寿命选择短期预测方法，新方法未通过验收时复查同强度的旧方法。保留 A、B 和现有 LoRA。[LoRA 训练记录](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v48.md)
 
 ## 现场赛目录速查
 
@@ -84,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver48` | C 首次更新按设备选用相对磨损或双通道修正，保留同一强度的合格预测，沿用 ver40 LoRA |
 | `lora_ver47` | A 冲击模式与非整数周期复核、C 首批磨损与观测间隔联合估计，沿用 ver40 LoRA |
 | `lora_ver46` | A 谐波复核、C 短期寿命与磨损估计，沿用 ver40 LoRA |
 | `lora_ver45` | A 共振频带复核、C 首次更新的方向与寿命约束，沿用 ver40 LoRA |
@@ -163,6 +164,9 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
+python finals/package.py lora_ver48
+python finals/test_progress_v48.py
+python finals/test_reconcile_v48.py
 python finals/package.py lora_ver47
 python finals/test_burst_v47.py
 python finals/test_interval_v47.py

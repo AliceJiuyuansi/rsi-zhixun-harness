@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver47](finals/records/lora_ver47.md)。A 直接从波形提取冲击和周期特征，复核内外圈故障。C 在首次更新时用两种磨损测量估计剩余寿命。B 和 LoRA 权重保持不变。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v47.md)
+当前发布 [lora_ver48](finals/records/lora_ver48.md)。C 首次更新按设备估计寿命选择短期预测方法，新方法未通过验收时复查同强度的旧方法。保留 A、B 和现有 LoRA。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v48.md)
 
 ## 前期比赛记录
 

@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver48
+
+[实验报告](../records/lora_ver48.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v48.md)
+
+bench_oracle_v48 逐台留出原始训练波形，轮换首批样本中的验证位置。verify_oracle_v48 比较单点验证、实际采用和事后最优候选。group_oracle_v48 核对设备分组和最差一成。verify_v48、probe_trend_v48 使用实采回执核对状态延续和临时修正。
+
 ## lora_ver47
 
 [实验报告](../records/lora_ver47.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v47.md)

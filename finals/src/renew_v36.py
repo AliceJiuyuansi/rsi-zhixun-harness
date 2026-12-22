@@ -160,10 +160,29 @@ def review(parent, child, train, before, val, original):
     base = drift.corrected(child.meta, val["x"])
     h["renewal"] = info
     increment = predict(h, val["x"], base)-base
+    # The relative-wear correction competes with the previous interval
+    # forecast at each legal gain. Never sacrifice an accepted reference
+    # just because a component failed its own validation check.
+    reference = None
+    if "progress48" in info:
+        reference = {k: v for k, v in info.items() if k != "progress48"}
+        audit["interval_trials"] = []
+    reference_step = None
     for gain in (1., .875, .75, .625, .5, .375, .25, .125):
         trial = drift.score_projection(h, val, base+gain*increment)
         rejected = [k for k, ceiling in bound.items() if trial[k] > ceiling+1.e-8]
         audit["trials"].append(dict(gain=gain, metrics=_metrics(trial), rejected=rejected))
+        if rejected and reference is not None:
+            if reference_step is None:
+                original_head = dict(h, renewal=reference)
+                reference_step = predict(original_head, val["x"], base)-base
+            fallback = drift.score_projection(h, val, base+gain*reference_step)
+            veto = [k for k, ceiling in bound.items() if fallback[k] > ceiling+1.e-8]
+            audit["interval_trials"].append(dict(gain=gain, metrics=_metrics(fallback), rejected=veto))
+            if not veto:
+                h["renewal"] = info = reference
+                audit["interval_retained"] = True
+                trial, rejected = fallback, []
         if not rejected:
             info["gain"] = gain
             audit.update(gain=gain, reason="accepted")

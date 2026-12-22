@@ -46,6 +46,8 @@ class IntervalClock(TestCase):
 
     def test_bounded_per_sample_delta_and_audit(self):
         p, h, _, y = self.prepare()
+        # Isolate the ver47 interval readout from newer layers.
+        h["renewal"].pop("progress48", None)
         r = h["renewal"]
         old = {k: v for k, v in r.items() if k != "interval47"}
         current, support = update.forecast(h, p, r)
