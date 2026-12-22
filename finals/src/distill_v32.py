@@ -115,6 +115,8 @@ def validation(model, x):
     """
     import device_state as fleet
     h = model.meta["signal_v5"]
+    import censor_v40
+    x = censor_v40.restore(h, x)
     rows = []
     for row in x:
         values = row[None]
@@ -144,6 +146,16 @@ def predict(model, inputs, *, exact=False, audit=None):
     x[0, 18:] = flight.observe(signal, counts=count, deferred=deferred)
     if not deferred:
         return float(model.predict(x)[0])
+    import censor_v40
+    clean = censor_v40.restore(h, x)
+    if clean is not x:
+        # Deferred FIR columns are still zero. Add the uncorrected
+        # intercepts to the already subtracted sensor contribution.
+        clean[0, 219:255] += sysid.observe(signal, count, **deferred)
+        p, z, risk, used = _state(model, h, clean, exact)
+        if audit is not None:
+            audit.update(student=used, curves=3, sensor_repaired=True)
+        return float(fleet.predict(h, fleet._profile(h, clean, p, z, *risk))[0])
     p, z, risk, used = _state(model, h, x, exact)
     carry = h.get("carry")
     if ("posterior" in h and "health" in h and h["spec"].get("sensor") == "pulse"

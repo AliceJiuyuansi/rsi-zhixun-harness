@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver43
+
+[算法与回放](../finals/records/lora_ver43.md) · [原始训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)
+
+A 故障形态分组留出的宏 F1 从 0.2374 提高到 0.4048。C 多通道原始输入强扰动下，首段 RMSE 从 ver41 的 12.8946 降到 11.1383。常规设备上首段基本持平。所有压力测试均为公开数据的模拟，尚无正式成绩。
+
 ## 2026-12-22 · lora_ver42
 
 [算法与回放](../finals/records/lora_ver42.md) · [原始训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)

@@ -22,11 +22,12 @@ def features(x, out, work):
     np.abs(np.fft.rfft(x, axis=1)[:, 1:], out=power)
     np.square(power, out=power)
     if n == 1024:
-        # CWRU has 64 log-power and 32 squared-envelope bands. Preserve
+        # CWRU has 64 log-power and 32 resolved modulations. Preserve
         # NumPy's contiguous per-band summation order from signals.features.
         out[:, 6:70] = np.log(power.reshape(len(x), 64, -1).sum(2) + 1e-12)
-        envelope = np.abs(np.fft.rfft(x*x, axis=1)[:, 1:129])**2
-        out[:, 70:] = np.log(envelope.reshape(len(x), 32, -1).sum(2) + 1e-12)
+        from signals import modulation
+        envelope = modulation(x*x)
+        out[:, 70:] = np.log(envelope + 1e-12)
     else:
         out[:, 8:] = np.log(power.reshape(len(x), 128, -1).sum(2) + 1e-12)
     rms = np.sqrt(np.square(x, out=work).sum(1)/n)

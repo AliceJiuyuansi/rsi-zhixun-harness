@@ -23,10 +23,12 @@ def _cwru(model, head, inputs):
     if not squared.sum():
         raise ValueError("constant vibration signal")
     # Same reductions as signals.features, with one centering and one
-    # squared waveform per request. Only the first 128 envelope bins count.
+    # squared waveform per request. Preserve older envelope layouts.
     power = np.abs(np.fft.rfft(x)[1:])**2
-    envelope = np.abs(np.fft.rfft(squared)[1:129])**2
-    bands = np.concatenate((power.reshape(64, 8).sum(1), envelope.reshape(32, 4).sum(1)))
+    from signals import modulation, mix_orders
+    envelope = (modulation(squared) if head.get("layout") == "bounded"
+                else (np.abs(np.fft.rfft(squared)[1:129])**2).reshape(32, 4).sum(1))
+    bands = np.concatenate((power.reshape(64, 8).sum(1), envelope))
     bands += 1.e-12
     np.log(bands, out=bands)
     if not np.isfinite(bands).all():
@@ -48,6 +50,13 @@ def _cwru(model, head, inputs):
             extra = model._cwru_modes = (head, np.asarray(head["modes"]["projection"]),
                                          np.asarray(head["modes"]["offset"]))
         logits += mode_logits(bands[None], extra[1], extra[2])
+    if "orders" in head:
+        params = getattr(model, "_cwru_orders", None)
+        if params is None or params[0] is not head:
+            params = model._cwru_orders = (head, np.asarray(head["orders"]["projection"]),
+                                            np.asarray(head["orders"]["offset"]))
+        logits = mix_orders(bands[None], logits, params[1], params[2],
+                            head["orders"]["separation"], head["orders"]["order_gap"])
     p = np.exp(logits - logits.max(1, keepdims=True))
     return (p / p.sum(1, keepdims=True))[0]
 

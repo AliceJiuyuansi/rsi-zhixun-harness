@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver42](finals/records/lora_ver42.md)。C 分离首次寿命估计与磨损校准，按气路信号判断设备是否相近。A 在每种故障内学习两个频谱原型。B 保持不变。[沿用的 LoRA](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v42.md)
+当前发布 [lora_ver43](finals/records/lora_ver43.md)。A 增加限幅包络谐波判别。C 核对气路动态与稳态磨损，隔离单传感器异常，并根据新设备的实际变化校准首次更新。B 保持不变。[沿用的 LoRA](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v43.md)
 
 ## 前期比赛记录
 

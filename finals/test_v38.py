@@ -29,7 +29,7 @@ class Controller38(TestCase):
         self.assertIn("lag", body)
         self.assertNotIn("speed", body)
         p = state.project(self.clock, self.train["x"][:8])
-        self.assertEqual(p.shape, (8, 32))
+        self.assertEqual(p.shape, (8, 35))
         t = TrainingSplit(x=p, y=self.train["y"][:8].copy(), projected=True,
                           sha256="next", new=np.arange(8) >= 4)
         obs, body, audit = self.body(self.clock, t)

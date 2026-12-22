@@ -20,8 +20,8 @@ class Fingerprint(TestCase):
         x = self.train["x"][:8]
         rows = state.project(self.model, x)
         self.assertEqual(rows.shape[1], state.projection_width(head))
-        batch = [state.project(self.model, row[None])[0, 20:] for row in x[::-1]]
-        np.testing.assert_allclose(batch, rows[::-1, 20:], atol=1.e-8)
+        batch = [state.project(self.model, row[None])[0, 20:32] for row in x[::-1]]
+        np.testing.assert_allclose(batch, rows[::-1, 20:32], atol=1.e-8)
         legacy = deepcopy(self.model)
         legacy.meta["signal_v5"].pop("fingerprint")
         old = state.project(legacy, x)
@@ -47,11 +47,11 @@ class Fingerprint(TestCase):
         with patch("censor_v40.cold", side_effect=lambda h, p, base: 0.*base):
             self.assertEqual(reference, phase())
         x[:, 8] = 1.
-        np.testing.assert_allclose(info["origin42"], x[:, 20:].mean(0))
+        np.testing.assert_allclose(info["origin42"], x[:, 20:32].mean(0))
         p = np.repeat(x[:1], 3, axis=0)
         p[:, 4] = .8
-        p[:, 20:] = info["origin42"]
-        p[1, 20:] += 10.
+        p[:, 20:32] = info["origin42"]
+        p[1, 20:32] += 10.
         p[2, 6] = 0.
         target, w = update.forecast(h, p, info)
         self.assertEqual(target[0], target[1])

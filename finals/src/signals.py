@@ -18,13 +18,22 @@ PLANS = {
 METHOD = {"A": "频带与平方包络岭分类", "B": "对数频带岭回归", "C": "气路磨损与设备寿命反演"}
 
 
+def modulation(squared):
+    """Resolve shaft-sideband peaks without letting a single impact dominate."""
+    bounded = np.minimum(squared, 2.*squared.mean(-1, keepdims=True))
+    envelope = np.abs(np.fft.rfft(squared, axis=-1)[..., 1:65])**2
+    low = np.abs(np.fft.rfft(bounded, axis=-1)[..., 1:17])**2
+    shape = squared.shape[:-1]+(16, 4)
+    return np.concatenate((envelope.reshape(shape).sum(-1), low), axis=-1)
+
+
 def features(signal, stats, counts=None):
     if signal.ndim == 1:
         x = signal - signal.mean()
         power = np.abs(np.fft.rfft(x)[1:]) ** 2
         if len(x) == 1024:
-            envelope = np.abs(np.fft.rfft(x*x)[1:129]) ** 2
-            energy = np.r_[power.reshape(64, -1).sum(1), envelope.reshape(32, -1).sum(1)]
+            envelope = modulation(x*x)
+            energy = np.r_[power.reshape(64, -1).sum(1), envelope]
         else:
             energy = power.reshape(128, -1).sum(1)
         return np.log(energy + 1e-12)
@@ -38,7 +47,7 @@ def splits(meta, data, state):
     stats = {"gram": np.zeros((26, 26)), "rhs": np.zeros((26, 2))} if task == "C" else None
     def cache(name):
         if task == "A":
-            return state / (name + "-cwru-v16.npz")
+            return state / (name + "-cwru-v43.npz")
         return state / (name + "-ims-v5.npz") if task == "B" else None
     train = TrainingSplit(read_dataset(data.train_path, *args, extend=True, stats=stats, cache=cache("train")))
     val = read_dataset(data.validation_path, *args, extend=True, cache=cache("val"))
@@ -150,6 +159,47 @@ def mode_logits(x, projection, offset):
     return .4*best/np.maximum(40., spread)
 
 
+def _contrast(x):
+    z = x-x.mean(1, keepdims=True)
+    return z/np.maximum(1.e-9, np.sqrt((z*z).mean(1, keepdims=True)))
+
+
+def _orders(x):
+    env = x[:, 80:]
+    return _contrast(np.exp(env-env.max(1, keepdims=True)))
+
+
+def _fit_orders(x, labels, count, logits):
+    """Fit a separate discriminant for unfamiliar resonance patterns."""
+    p = _orders(x)
+    centers = np.stack([p[labels == i].mean(0) for i in range(count)])
+    err = p-centers[labels]
+    gram = err.T@err/len(p) + max(1.e-8, np.mean(err*err))*np.eye(p.shape[1])
+    projection = np.linalg.solve(gram, centers.T)
+    offset = -.5*(centers*projection.T).sum(1)
+    # Compare confidence to typical class separation in the training set.
+    gaps = np.diff(np.sort(logits)[:, -2:], axis=1)
+    order_gaps = np.diff(np.sort(p@projection+offset)[:, -2:], axis=1)
+    return dict(projection=projection.tolist(), offset=offset.tolist(),
+                separation=max(.1, float(np.median(gaps))),
+                order_gap=max(.1, float(np.median(order_gaps))))
+
+
+def mix_orders(x, logits, projection, offset, separation, order_gap):
+    # Require a weak primary decision AND strong independent modulation.
+    # Both thresholds scale with the training margins, without class rules.
+    margin = np.diff(np.sort(logits)[:, -2:], axis=1)
+    weight = .8*np.clip((.75-margin/separation)/.25, 0., 1.)
+    if not weight.any():
+        return logits
+    physical = _orders(x)@projection + offset
+    evidence = np.diff(np.sort(physical)[:, -2:], axis=1)
+    weight *= np.clip((evidence/order_gap-2.)/.25, 0., 1.)
+    centered = logits-logits.mean(1, keepdims=True)
+    scale = np.sqrt((centered*centered).mean(1, keepdims=True))
+    return logits+weight*(scale*_contrast(physical)-centered)
+
+
 def fit(parent, train, spec):
     if not isinstance(train, TrainingSplit):
         raise ValueError("fitting requires a verified training split")
@@ -160,7 +210,7 @@ def fit(parent, train, spec):
     if spec not in PLANS[task].values():
         raise ValueError("unknown readout")
     child = deepcopy(parent)
-    head = dict(spec=spec, train=train["sha256"], relative_spectrum=True)
+    head = dict(spec=spec, train=train["sha256"], relative_spectrum=True, layout="bounded")
     if task == "C":
         stats = train["condition"]
         head["beta"] = np.linalg.solve(stats["gram"] + .001*np.eye(26), stats["rhs"]).tolist()
@@ -184,6 +234,9 @@ def fit(parent, train, spec):
             head["spectral_penalty"] = "tilt_speed_v41"
             head["modes"] = _modes(x, train["y"], y.shape[1])
         weights = np.linalg.solve(gram, z.T @ (y-bias))
+    if "modes" in head:
+        logits = z@weights+bias+mode_logits(x, **head["modes"])
+        head["orders"] = _fit_orders(x, train["y"], y.shape[1], logits)
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
     return child
@@ -199,6 +252,8 @@ def predict_head(meta, x):
     if task == "A":
         if "modes" in head:
             output += mode_logits(raw, **head["modes"])
+        if "orders" in head:
+            output = mix_orders(raw, output, **head["orders"])
         p = np.exp(output - output.max(1, keepdims=True))
         return p / p.sum(1, keepdims=True)
     return np.clip(output, 0, head["max_rul"])

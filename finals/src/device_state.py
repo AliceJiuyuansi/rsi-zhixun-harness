@@ -60,7 +60,8 @@ WIDTH = 17
 
 def projection_width(head):
     if "response38" in head:
-        return WIDTH+3+(12 if "fingerprint" in head else 0)
+        extra = 3 if "flight43" in head["response38"] else 0
+        return WIDTH+3+(12+extra if "fingerprint" in head else 0)
     if "independent" in head:
         return WIDTH+4
     if "scale" in head:
@@ -177,6 +178,7 @@ def _layer(method):
 
 def project(model, x):
     h = model.meta["signal_v5"]
+    x = censor_v40.restore(h, x)
     p = core.project(model, x)
     z = core._flight(h, x)-h["mean"]
     q = p[:, 1]
@@ -222,6 +224,8 @@ def _profile(h, x, p, z, cold, novelty, vote):
                 profile = np.column_stack((profile, clock))
                 if "fingerprint" in h:
                     profile = np.column_stack((profile, update_v39.signature(h, z, q)))
+                    if "flight43" in h["response38"]:
+                        profile = np.column_stack((profile, censor_v40.flight(h, x)))
         if "engine" in h:
             extra = engine_v34.project(h, x, profile)
             if extra.shape != (len(x), engine_v34.WIDTH) or not np.isfinite(extra).all():

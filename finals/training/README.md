@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver43
+
+[实验报告](../records/lora_ver43.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v43.md)
+
+bench_orders_v43 检查 A 的跨形态识别。bench_sensor_v43 和 bench_gas_v43 从原始输入施加扰动，bench_transient_v43 对照冷端读数。verify_v43 将实采回执与 ver41、ver42 逐轮配对。
+
 ## lora_ver42
 
 [实验记录](../records/lora_ver42.md) · [沿用的训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v42.md)

@@ -133,7 +133,27 @@ def prepare(parent, child, train, spec):
     displaced = _unit(x[:, 8].mean())*(1.-hot+hot*_unit(-offset/3.))
     shift *= float(1.-displaced)
     if "fingerprint" in h:
-        info["origin42"] = x[:, 20:32].mean(0).tolist()
+        # Only movement across the rows of this release can distinguish
+        # route drift from a stable identifier. Reduce the distance penalty
+        # along directions where this engine already moved substantially.
+        sig = x[:, 20:32]
+        origin = sig.mean(0)
+        centered = sig-origin
+        info["origin42"] = origin.tolist()
+        # A cold intercept outside the resolution band is unreliable on
+        # displaced sensors. Keep the measured relative clock instead.
+        mismatch = float(_unit((abs(center)-2.)/limit)*_unit(x[:, 8].mean()*2.))
+        info["mismatch43"] = mismatch
+        # Discount the unresolved first interval if labels reveal an
+        # overestimate. A weak fleet vote alone need not imply long life.
+        info["coverage43"] = float(1.-_unit(center/limit)*_unit(x[:, 8].mean()*2.))
+        shift *= 1.-mismatch
+        if mismatch > 0.:
+            # Woodbury form with one column per fresh observation.
+            gram = centered@centered.T + .5*len(sig)*np.eye(len(sig))
+            root = np.linalg.solve(np.linalg.cholesky(gram), centered)
+            info["projection43"] = root.T.tolist()
+            info["effective43"] = float(centered.shape[1]-np.sum(root*root))
     # Propagate uncertainty about the age of the first labelled flight.
     rate_sd = float(rate*period/lifetime)
     info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
@@ -190,7 +210,7 @@ def forecast(h, p, info):
     # Under weak agreement, allow for the unresolved interval preceding
     # the earliest labelled observation. Keep regular sampling unchanged.
     reserve = _unit((.95-abs(event["vote"]))/.35)*(1.-info["regularity"])
-    target += reserve*min(2., .5*info["period"])
+    target += reserve*min(2., .5*info["period"])*info.get("coverage43", 1.)
     heat = (p[:, 7]-info["heat"])/info["heat_sd"]
     mode = (p[:, 2]-info["regime"])/info["radius"]
     progress = _unit(.5+(q-info["wear"])/info["spread"])
@@ -213,6 +233,15 @@ def forecast(h, p, info):
             revised = _unit((p[:, 4]-.25)/.25)*(1.-transfer*(1.-advance))
             revised = (.75*support+.25*compatible*revised)*np.sqrt(compatible)
             support += transfer**2*(revised-support)
+            if info.get("mismatch43", 0.) > 0.:
+                # On unfamiliar routes test the full signature against
+                # this device's covariance and evidence of forward wear.
+                movement = delta@info["projection43"]
+                residual = np.sum(delta*delta, axis=1)-np.sum(movement*movement, axis=1)
+                dist = np.maximum(0., residual)/max(info["effective43"], 1.e-8)
+                affinity = 1./(1.+(dist/3.)**3)
+                local = _unit((p[:, 4]-.12)/.2)*affinity*_unit(1.+(q-info["wear"])/1.5)
+                support += info["mismatch43"]*(local-support)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
