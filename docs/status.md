@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver45
+
+[实验报告](../finals/records/lora_ver45.md) · [复现步骤](../finals/training/trio_v45.md)
+
+A 在训练集跨形态分折的 1422 条故障样本上从 360 错降至 23 错。C 根据首批训练标签估计磨损方向和寿命范围，保留原启动模型，并单独保护长期候选被拒的路径。普通轨迹与扰动测试分开报告。B 和 LoRA 权重保持不变。
+
 ## 2026-12-22 · lora_ver44
 
 [实验报告](../finals/records/lora_ver44.md) · [复现步骤](../finals/training/trio_v44.md)

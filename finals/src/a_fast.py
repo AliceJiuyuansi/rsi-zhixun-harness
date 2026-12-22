@@ -115,11 +115,12 @@ def _race_audit(meta, rows):
     x = np.asarray([v for v, _ in rows])
     y = np.asarray([meta["classes"].index(k) for _, k in rows])
     h = meta["signal_v5"]
-    old_order = {k: v for k, v in h["orders"].items() if k != "race"}
+    layer = "carrier" if h["orders"].get("carrier") else "race"
+    old_order = {k: v for k, v in h["orders"].items() if k != layer}
     reference = dict(meta, signal_v5=dict(h, orders=old_order))
     previous = predict_head(reference, x).argmax(1)
     current = predict_head(meta, x).argmax(1)
-    return dict(n=len(y), changes=int((current != previous).sum()),
+    return dict(n=len(y), layer=layer, changes=int((current != previous).sum()),
                 fixed=int(((current == y) & (previous != y)).sum()),
                 lost=int(((current != y) & (previous == y)).sum()),
                 errors={k: int(((y == i) & (current != y)).sum())

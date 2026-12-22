@@ -380,6 +380,7 @@ def durable(parent):
 
 
 def review(parent, child, train, before, val):
+    original = parent.meta["signal_v5"]
     reference = durable(parent)
     # Compare continuation strategies on the same calibrated reference,
     # independent of the launch-only reserve. A rejected candidate must
@@ -402,6 +403,13 @@ def review(parent, child, train, before, val):
         result, verdict = _legacy_review(parent, child, train, before, val)
     if end_launch:
         verdict["launch_handoff"] = dict(deployed=deployed["rmse"], reference=before["rmse"])
+    # Diagnostics only. A temporary-only adoption keeps its first labels
+    # pending. Skip that case to avoid scoring the readout on its own fit.
+    if "posterior" in original and "trend45" in (original.get("renewal") or {}):
+        rows = train["new"] & (train["x"][:, 6] > 0.)
+        if rows.any():
+            verdict["trend_followup"] = update_v39.compare_readout(
+                original, train["x"][rows], train["y"][rows])
     return terminal.select(child, val, result, verdict, before)
 
 

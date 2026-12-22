@@ -57,7 +57,7 @@ def _cwru(model, head, inputs):
                                             np.asarray(head["orders"]["offset"]))
         logits = mix_orders(bands[None], logits, params[1], params[2],
                             head["orders"]["separation"], head["orders"]["order_gap"],
-                            head["orders"].get("race"))
+                            head["orders"].get("race"), head["orders"].get("carrier"))
     p = np.exp(logits - logits.max(1, keepdims=True))
     return (p / p.sum(1, keepdims=True))[0]
 

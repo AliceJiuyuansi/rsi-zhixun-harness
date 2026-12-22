@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver44](records/lora_ver44.md)。A 用冲击周期区分内外圈故障。C 按磨损速度调整初期寿命预测，收到标签后独立验收长期模型，并用新设备的热响应更新短期预测。B 沿用原模型。[LoRA 训练记录](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v44.md)
+当前发布 [lora_ver45](records/lora_ver45.md)。A 结合共振频带与包络周期复核故障。C 保持原有冷启动，在长期模型通过验收后，用新设备的磨损方向和寿命尺度校准首次更新。B 不变。[LoRA 训练记录](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v45.md)
 
 ## 现场赛目录速查
 
@@ -84,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver45` | A 共振频带复核、C 首次更新的方向与寿命约束，沿用 ver40 LoRA |
 | `lora_ver44` | A 冲击周期、C 寿命外推和首次更新分离，沿用 ver40 LoRA |
 | `lora_ver43` | A 限幅包络与 C 动态磨损、单传感器校正和局部更新，沿用 ver40 LoRA |
 | `lora_ver42` | C 冷启动与首次更新解耦，A 双原型分类，沿用 ver40 LoRA |
@@ -160,6 +161,9 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
+python finals/package.py lora_ver45
+python finals/test_carrier_v45.py
+python finals/test_trend_v45.py
 python finals/package.py lora_ver44
 python finals/test_races_v44.py
 python finals/test_reserve_v44.py

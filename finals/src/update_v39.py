@@ -153,6 +153,16 @@ def prepare(parent, child, train, spec):
         info["weak44"] = float(_unit((.95-abs(vote))/.30)*_unit(2.*x[:, 8].mean()))
         if info["weak44"] > 0. and x.shape[1] >= 35:
             info["thermal44"] = float(np.mean(x[:, 33]-x[:, 7]))
+            # This posterior contains only flights later than the first
+            # release. Learn which direction in the two wear channels and
+            # pressure corresponds to *later* on this specific engine.
+            tracks = x[:, [1, 32, 17]]
+            pivot = tracks.mean(0)
+            trend_sd = tracks.std(0)+1.e-6
+            age = (y.mean()-y)/max(1.e-8, float(y.std()))
+            evidence = age@((tracks-pivot)/trend_sd)/len(y)
+            weights = evidence/(1.+evidence@evidence)
+            info["trend45"] = [pivot.tolist(), trend_sd.tolist(), weights.tolist()]
         if mismatch > 0. or info["weak44"] > 0.:
             # Woodbury form with one column per fresh observation.
             gram = centered@centered.T + .5*len(sig)*np.eye(len(sig))
@@ -254,7 +264,33 @@ def forecast(h, p, info):
                     metric = dist+.5*(heat**2+mode**2)
                     confidence = _unit((p[:, 4]-.25)/.25)
                     match = confidence/(1.+(metric/2.25)**3)
-                    support += weak*(match-support)
+                    if "trend45" in info:
+                        # Remove the component that would apply a forward
+                        # forecast to an earlier state. Bound each channel
+                        # independently so that one bad probe cannot dominate.
+                        pivot, trend_sd, weights = info["trend45"]
+                        tracks = (p[:, [1, 32, 17]]-pivot)/trend_sd
+                        motion = np.clip(tracks, -4., 4.)@weights
+                        # Thermal displacement also inflates the whitened
+                        # residual on hot engines. Retain a wider local band.
+                        hot = _unit((info["heat"]-1.)/2.)
+                        short_hot = hot*_unit(-2.*event["vote"])
+                        wide = confidence/(1.+(metric/(2.25+2.*hot))**3)
+                        match += hot*(wide-match)
+                        support += weak*(match-support)
+                        support *= 1.-weak*short_hot*(.25+.75*hot)*_unit(-motion)
+                        # Only reinforce an existing match on forward motion.
+                        forward = .5*weak*confidence*_unit(motion)
+                        support += forward*support*(1.-support)
+                        # In a split fleet the vote can contradict observed
+                        # lifetime. Require a full release span of evidence
+                        # above fleet life before using the signed prior.
+                        width = max(1., 3.*info["period"])
+                        long_life = _unit((info["lifetime"]-h["typical"])/width)
+                        prior = long_life*(event["vote"]-novelty)-(1.-long_life)
+                        target += weak*(1.-hot)*np.clip(2.*prior, -2., 2.)
+                    else:
+                        support += weak*(match-support)
                     if "thermal44" in info:
                         # A thermal change unresolved in the steady reading
                         # can distort the inferred wear increment. Compare
@@ -262,6 +298,18 @@ def forecast(h, p, info):
                         drift = p[:, 33]-p[:, 7]-info["thermal44"]
                         target += weak*np.clip(drift, -2., 2.)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
+
+
+def compare_readout(h, x, y):
+    """Ablate the direction and scale terms at the same accepted gain."""
+    from device_state import predict as serve
+    old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != "trend45"})
+    prior = serve(old, x)
+    deployed = serve(h, x)
+    delta = deployed-prior
+    return dict(n=len(y), changed=int(np.count_nonzero(abs(delta) > 1.e-7)),
+                shift=float(delta.mean()), previous=float(np.sqrt(np.mean((prior-y)**2))),
+                current=float(np.sqrt(np.mean((deployed-y)**2))))
 
 
 def review(parent, child, train, before, val, original):
@@ -277,6 +325,10 @@ def review(parent, child, train, before, val, original):
         # or consumed keys are retained. All labels remain available
         # for the permanent update after the next training release.
         import drift
+        # The direction update assumes a calibrated clock. A pure overlay
+        # can span several later rejections, so retain its original support
+        # and recompute its gain without any unverified trend.
+        fitted = {k: v for k, v in fitted.items() if k != "trend45"}
         frozen = dict(parent.meta["signal_v5"], renewal=fitted,
                       renew_method="rate", train=train["sha256"])
         previous_fit = child.meta["signal_v5"]
@@ -303,4 +355,9 @@ def review(parent, child, train, before, val, original):
         audit["thermal_reference"] = fitted.get("thermal44")
         audit["active"] = bool(verdict["passed"] and verdict["validation"]
                                and verdict.get("temporary") and "events" in active)
+        audit["trend_active"] = audit["active"] and "trend45" in active
+        if audit["trend_active"] and val["new"].any():
+            rows = val["new"]
+            audit["trend_validation"] = compare_readout(
+                child.meta["signal_v5"], val["x"][rows], val["y"][rows])
     return result, verdict

@@ -239,7 +239,7 @@ def audit(h, train):
         if h.get("renewal"):
             import update_v39
             actual = update_v39.predict(h, p, actual)
-        pair, names = [35, 44], ["scale", "clock"]
+        pair, names = [35, 45], ["scale", "clock"]
     change = actual-reference
     diagnostic = {}
     if "response38" in h:

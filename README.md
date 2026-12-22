@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver44](finals/records/lora_ver44.md)。A 用冲击周期区分内外圈故障。C 按磨损速度调整初期寿命预测，收到标签后独立验收长期模型，并用新设备的热响应更新短期预测。B 沿用原模型。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v44.md)
+当前发布 [lora_ver45](finals/records/lora_ver45.md)。A 结合共振频带与包络周期复核故障。C 保持原有冷启动，在长期模型通过验收后，用新设备的磨损方向和寿命尺度校准首次更新。B 不变。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v45.md)
 
 ## 前期比赛记录
 

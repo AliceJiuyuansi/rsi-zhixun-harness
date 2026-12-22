@@ -185,7 +185,7 @@ def _fit_orders(x, labels, count, logits):
                 order_gap=max(.1, float(np.median(order_gaps))))
 
 
-def _race_contrast(x, logits, mixed, margin, physical, strength, separation, race):
+def _race_contrast(x, logits, mixed, margin, physical, strength, separation, race, carrier=None):
     """Resolve competing resonances using the periodicity of strong impacts."""
     inner, ball, outer = race
     predicted = logits.argmax(1)
@@ -211,10 +211,43 @@ def _race_contrast(x, logits, mixed, margin, physical, strength, separation, rac
     gain = 6.*separation*np.clip((.9-margin[use])*5., 0., 1.)*amplitude
     mixed[use, inner] += gain*np.maximum(0., contrast)
     mixed[use, outer] += gain*np.maximum(0., -contrast)*(~rolling)
+    if carrier:
+        # Reuse the high-frequency power spectrum. Its moments in 8-bin
+        # bands are invariant to sensor gain. No additional FFT or fit.
+        spectrum = x[use, 20:64]
+        power = np.exp(spectrum - spectrum.max(1, keepdims=True))
+        power /= power.sum(1, keepdims=True)
+        band = np.arange(20, 64)+.5
+        center = power @ band
+        width = np.sqrt(np.maximum(0., power @ (band*band)-center*center))
+
+        def ramp(z):
+            return np.clip(z, 0., 1.)
+
+        # Diffuse, high-frequency resonance with mild impulsivity supports
+        # a weak outer race. At high impulsivity require the outer order.
+        broad = ramp((center-36.)/1.5)*ramp((width-4.5)/.7)
+        weak = broad*ramp((27.-ratio)/7.)*ramp((.85-margin[use])*4.)
+        strong = ramp((-contrast-.08)/.15)*ramp((ratio-24.)/12.)*ramp((width-3.25)/.7)
+
+        # Inner race has both impulsive wide-band and narrow resonance
+        # modes. In the former use additional envelope modulation terms.
+        modulation = (low[:, 5]+low[:, 7]-low[:, 2])/total
+        wide = ramp((contrast+.35*modulation-.025)/.20)*ramp((ratio-28.)/20.)*ramp((width-4.)/.7)
+        narrow = (ramp((contrast-.17)/.15)*ramp((ratio-7.)/5.)*
+                  ramp((33.-center)/.9)*ramp((3.8-width)/.7))
+
+        # Protect rolling elements when neither race order stands out.
+        roll = (ramp((.18-abs(contrast))/.12)*ramp((4.5-width)/.75)*
+                ramp((36.-center)/1.25)*ramp((ratio-10.)/8.))
+        scale = separation*ramp((.9-margin[use])/.2)
+        mixed[use, outer] += scale*(1.8*weak+.85*strong)
+        mixed[use, inner] += scale*(wide+1.3*narrow)
+        mixed[use, ball] += scale*.25*roll
     return mixed
 
 
-def mix_orders(x, logits, projection, offset, separation, order_gap, race=None):
+def mix_orders(x, logits, projection, offset, separation, order_gap, race=None, carrier=None):
     # Require a weak primary decision AND strong independent modulation.
     # The two fitted margins normalize the optional race check as well.
     margin = np.diff(np.sort(logits)[:, -2:], axis=1)
@@ -229,7 +262,7 @@ def mix_orders(x, logits, projection, offset, separation, order_gap, race=None):
     mixed = logits+weight*(scale*_contrast(physical)-centered)
     if race:
         mixed = _race_contrast(x, logits, mixed, margin[:, 0]/separation,
-                               physical, evidence[:, 0], separation, race)
+                               physical, evidence[:, 0], separation, race, carrier)
     return mixed
 
 
@@ -273,6 +306,7 @@ def fit(parent, train, spec):
         classes = list(parent.meta["classes"])
         if set(classes) == {"Normal", "Inner", "Ball", "Outer"}:
             head["orders"]["race"] = [classes.index(k) for k in ("Inner", "Ball", "Outer")]
+            head["orders"]["carrier"] = True
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
     return child

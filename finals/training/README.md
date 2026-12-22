@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver45
+
+[实验报告](../records/lora_ver45.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v45.md)
+
+bench_carrier_v45 对照 A 的两个分类器，bench_shapes_v45 用另一套分组复查。bench_fleet_v45 变更 C 的来源投票比例。verify_v45 核查真实采样回放，probe_trend_v45 用实际 ZIP 重放触发首次修正和临时保留的三种工况。
+
 ## lora_ver44
 
 [实验报告](../records/lora_ver44.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v44.md)
