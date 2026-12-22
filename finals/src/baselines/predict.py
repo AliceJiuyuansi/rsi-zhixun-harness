@@ -59,6 +59,9 @@ def _cwru(model, head, inputs):
                             head["orders"]["separation"], head["orders"]["order_gap"],
                             head["orders"].get("race"), head["orders"].get("carrier"),
                             head["orders"].get("harmonics"))
+        if "burst47" in head["orders"] and logits.argmax() == head["orders"]["race"][2]:
+            from signals import burst, mix_burst
+            logits = mix_burst(logits, burst(squared[None]), head["orders"])
     p = np.exp(logits - logits.max(1, keepdims=True))
     return (p / p.sum(1, keepdims=True))[0]
 

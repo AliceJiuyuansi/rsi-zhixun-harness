@@ -36,10 +36,17 @@ def splits(parent, data, state):
     if meta["profile"] != "A" or meta["task"] != "classification":
         raise ValueError("A classification checkpoint required")
     args = meta["task"], meta["classes"], meta["paths"]
-    train = TrainingSplit(read_dataset(data.train_path, *args, extend=True), condition=None)
-    val = read_dataset(data.validation_path, *args, extend=True)
+    from signals import BURST
+    full = set(meta["classes"]) == {"Normal", "Outer", "Inner", "Ball"}
+    mode = "burst47" if full else True
+    train = TrainingSplit(read_dataset(data.train_path, *args, extend=mode), condition=None)
+    if full and len(train["y"]) < 32 and "burst47" not in meta.get("signal_v5", {}).get("orders", {}):
+        # Too few labels for the two-mode head. Keep the old layout.
+        train["x"] = np.column_stack((train["x"][:, :6], train["x"][:, -96:]))
+        mode = True
+    val = read_dataset(data.validation_path, *args, extend=mode)
     for split in (train, val):
-        if split["x"].shape[1] != 102 or not np.isfinite(split["x"]).all():
+        if split["x"].shape[1] != (102+BURST if mode == "burst47" else 102) or not np.isfinite(split["x"]).all():
             raise ValueError("incompatible A features")
     ids = train["ids"] + val["ids"]
     seen = set(map(_key, ids))
@@ -103,7 +110,8 @@ def _rows(tail, meta, seen, validation):
             raise ValueError("invalid A class or waveform fields")
         # Even on hold, decode every new training signal and verify the v4
         # schema. Compute spectra for scoring or the optional training audit.
-        paths, features = flatten(row["inputs"], extend=validation)
+        burst = "burst47" in meta["signal_v5"].get("orders", {})
+        paths, features = flatten(row["inputs"], extend="burst47" if validation and burst else validation)
         if paths != meta["paths"] or not np.isfinite(features).all():
             raise ValueError("incompatible A waveform")
         yield features, row["answer"]
@@ -118,11 +126,24 @@ def _race_audit(meta, rows):
     layer = "carrier" if h["orders"].get("carrier") else "race"
     if h["orders"].get("harmonics"):
         layer = "harmonics"
+    if h["orders"].get("burst47") and x.shape[1] > 102:
+        layer = "burst47"
     old_order = {k: v for k, v in h["orders"].items() if k != layer}
     reference = dict(meta, signal_v5=dict(h, orders=old_order))
     previous = predict_head(reference, x).argmax(1)
     current = predict_head(meta, x).argmax(1)
-    return dict(n=len(y), layer=layer, changes=int((current != previous).sum()),
+    audit = {}
+    if layer == "burst47":
+        from signals import burst_check
+        inner, _, outer = h["orders"]["race"]
+        mode, phase = burst_check(x[:, 6:-96], h["orders"][layer])
+        missed = (previous == outer) & (y == inner)
+        audit = dict(previous_inner_as_outer=int(missed.sum()), previous_outer=int((previous == outer).sum()),
+                     mode_hits=int((missed & mode).sum()), phase_hits=int((missed & phase).sum()),
+                     weak_impacts=int((missed & (x[:, 6+47] <= 4.)).sum()),
+                     no_evidence=int((missed & ~(mode | phase)).sum()),
+                     distinct=h["orders"][layer]["distinct"])
+    return dict(**audit, n=len(y), layer=layer, changes=int((current != previous).sum()),
                 inner_as={k: int(((y == h["orders"]["race"][0]) & (current == i)).sum())
                           for i, k in enumerate(meta["classes"])},
                 fixed=int(((current == y) & (previous != y)).sum()),

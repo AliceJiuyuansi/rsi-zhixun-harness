@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver47
+
+[实验报告](../records/lora_ver47.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v47.md)
+
+A 用 bench_transfer_v47 与 bench_channel_v47 独立评估有类别条件和无类别条件的扰动，用 bench_burst_sdk_v47 核对两个 ZIP 的真实服务输出。C 用 verify_v47 和 probe_trend_v47 分别核查常规窗口与弱票条件。
+
 ## lora_ver46
 
 [实验报告](../records/lora_ver46.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v46.md)

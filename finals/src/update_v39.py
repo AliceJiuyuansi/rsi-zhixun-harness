@@ -171,6 +171,21 @@ def prepare(parent, child, train, spec):
                 # Keep a second, sensor-independent prediction at the middle
                 # of the next arrival block. Never use a validation label.
                 info["cadence46"] = float(max(0., bottom-.5*(width+1)*period))
+                # When steady and transient sensors agree on the wear
+                # scale, pool the early inverse time constant with that
+                # of the fleet. Allow for one uncertain initial interval.
+                if np.mean(np.abs(x[:, 1]/noise-x[:, 32])) <= 3.:
+                    pooled = .5*(lifetime+h["typical"])+period
+                    decay = h["kappa"]/pooled
+                    observed = x[:, 1]/noise-.2*x[:, 17]
+                    intercept = (observed-np.exp(-decay*y)/noise).mean()
+                    # The old measurement mixes an absolute age shift
+                    # with a change in wear. Use raw order statistics
+                    # for this separate conditional readout.
+                    info["interval47"] = dict(
+                        expected=(np.exp(-decay*rul)/noise+intercept).tolist(),
+                        log_mass=np.log(interval.clip(1.e-24)).tolist(),
+                        span=float(pooled))
         if mismatch > 0. or info["weak44"] > 0.:
             # Woodbury form with one column per fresh observation.
             gram = centered@centered.T + .5*len(sig)*np.eye(len(sig))
@@ -329,13 +344,25 @@ def forecast(h, p, info):
                             recent = _unit(1.+(target-info["cadence46"])/info["period"])
                             change = np.where(change > 0., recent*change, change)
                             target += weak*np.clip(change, -3., 3.)
+                            if "interval47" in info:
+                                # Integrate the wear increment against a
+                                # discrete delay with no signed route shift.
+                                clock = info["interval47"]
+                                observed = q-.2*p[:, 17]
+                                deviation = (observed[:, None]-clock["expected"])/1.2
+                                odds = clock["log_mass"]-.5*deviation**2
+                                weights = np.exp(odds-odds.max(1, keepdims=True))
+                                cycles = np.arange(weights.shape[1]-1, -1, -1)
+                                estimate = (weights*cycles).sum(1)/weights.sum(1)
+                                target += .75*weak*np.clip(estimate-target, -6., 6.)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
 def compare_readout(h, x, y):
     """Ablate only the newest enabled readout at the same accepted gain."""
     from device_state import predict as serve
-    component = "cadence46" if "cadence46" in h["renewal"] else "trend45"
+    component = ("interval47" if "interval47" in h["renewal"] else
+                 "cadence46" if "cadence46" in h["renewal"] else "trend45")
     old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != component})
     prior = serve(old, x)
     deployed = serve(h, x)
@@ -361,7 +388,7 @@ def review(parent, child, train, before, val, original):
         # The direction update assumes a calibrated clock. A pure overlay
         # can span several later rejections, so retain its original support
         # and recompute its gain without any unverified trend.
-        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46")}
+        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46", "interval47")}
         frozen = dict(parent.meta["signal_v5"], renewal=fitted,
                       renew_method="rate", train=train["sha256"])
         previous_fit = child.meta["signal_v5"]
@@ -390,6 +417,9 @@ def review(parent, child, train, before, val, original):
                                and verdict.get("temporary") and "events" in active)
         audit["trend_active"] = audit["active"] and "trend45" in active
         audit["cadence_active"] = audit["trend_active"] and "cadence46" in active
+        audit["interval_active"] = audit["cadence_active"] and "interval47" in active
+        if audit["interval_active"]:
+            audit["interval_scale"] = active["interval47"]["span"]
         if audit["trend_active"] and val["new"].any():
             rows = val["new"]
             audit["trend_validation"] = compare_readout(

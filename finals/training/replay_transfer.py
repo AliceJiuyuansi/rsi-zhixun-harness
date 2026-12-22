@@ -13,7 +13,8 @@ from zipfile import ZipFile
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICIES = {"v46": {"B":"A2", "C":"A12"},
+POLICIES = {"v47": {"B":"A2", "C":"A12"},
+            "v46": {"B":"A2", "C":"A12"},
             "v45": {"B":"A2", "C":"A12"},
             "v44": {"B":"A2", "C":"A12"},
             "v43": {"B":"A2", "C":"A12"},
@@ -100,7 +101,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         archive = "lora_ver8.zip"
     if policy in ("bgas", "v9"):
         archive = "lab60_bgas.zip" if policy == "bgas" else "lora_ver9.zip"
-    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46"):
+    if policy in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47"):
         archive = "lora_ver" + policy[1:] + ".zip"
     path = ROOT/"dist"/archive
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -171,12 +172,12 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
 
         def choose(frame):
             menu = json.loads(frame["messages"][-1]["content"])["choices"]
-            if policy in ("v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46") and task == "C":
+            if policy in ("v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") and task == "C":
                 return next(k for k in ("clock", "arrival", "lifetime", "dynamic", "typed", "carry", "joint", "offset", "hold") if k in menu)
             if policy in ("v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31") and task == "C":
                 return next(k for k in ("typed", "pooled", "population", "guarded", "joint", "offset", "hold") if k in menu)
             action = POLICIES[policy][task]
-            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46") and "A8" not in menu:
+            if policy in ("v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") and "A8" not in menu:
                 import selector
                 obs = json.loads(frame["messages"][-1]["content"])
                 obs.setdefault("signal", "hold")
@@ -184,7 +185,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                     obs["choices"] = {action: None}
                 action = selector.names(obs).get(action, "hold")
             if action not in menu:
-                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46") and "hold" in menu:
+                if policy in ("v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") and "hold" in menu:
                     action = "hold"
                 else:
                     action = "A8" if "A8" in menu else next(iter(menu))
@@ -211,7 +212,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                                           "active_hold", "forward_hold", "invalid_hold"}
                 if index and not retry and policy != "v5":
                     expected = len(last)-len(last[::5]) if anchored else 0
-                    if policy in ("v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46") and task == "C" and anchored:
+                    if policy in ("v25", "v26", "v27", "v28", "v29", "v30", "v31", "v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") and task == "C" and anchored:
                         # Count all outstanding training releases since adoption.
                         expected = sum(len(g)-len(g[::5]) for g in chunks[last_adopted:index])
                     assert rec["new_train"] == expected
@@ -219,8 +220,8 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
                 if rec["model_adopted"]:
                     # A provisional readout is visible for predictions but
                     # leaves all fresh observations due for a permanent fit.
-                    chosen = rec["results"][rec["choice"]] if policy in ("v40", "v41", "v42", "v43", "v44", "v45", "v46") and task == "C" else {}
-                    if policy in ("v40", "v41", "v42", "v43", "v44", "v45", "v46") and task == "C" and chosen.get("provisional"):
+                    chosen = rec["results"][rec["choice"]] if policy in ("v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") and task == "C" else {}
+                    if policy in ("v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") and task == "C" and chosen.get("provisional"):
                         current = Model.load(host.parent).meta["signal_v5"]
                         assert "posterior" not in current and current.get("renewal")
                         assert chosen["review"]["rate"]["overlay"]
@@ -231,7 +232,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
             future = work/"next.jsonl"
             future.write_bytes(b"".join(holdout[i] for i in block))
             selected = Model.load(host.parent)
-            if task == "C" and (policy in ("v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46") or (online_v31 and policy == "v31")):
+            if task == "C" and (policy in ("v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") or (online_v31 and policy == "v31")):
                 result = online_c(future, selected, host.parent, output, index+1)
             else:
                 result = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))
@@ -240,7 +241,7 @@ def replay(data, policy, output, tmp, tail=390, callback=None, sparse=False, hel
         if callback is not None:
             future.write_bytes(b"".join(holdout))
             selected = Model.load(host.parent)
-            if task == "C" and (policy in ("v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46") or (online_v31 and policy == "v31")):
+            if task == "C" and (policy in ("v32", "v33", "v34", "v35", "v36", "v37", "v38", "v39", "v40", "v41", "v42", "v43", "v44", "v45", "v46", "v47") or (online_v31 and policy == "v31")):
                 final = online_c(future, selected, host.parent, output, "last")
             else:
                 final = metrics(selected, read_dataset(future, "regression", [], extend="signal_v5" in selected.meta))

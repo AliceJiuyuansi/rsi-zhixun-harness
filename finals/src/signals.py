@@ -1,5 +1,6 @@
 """CPU signal readouts. Public validation is scored separately and never used by fit."""
 from copy import deepcopy
+from functools import lru_cache
 import numpy as np
 from baselines.data import read_dataset
 from evidence import TrainingSplit, score
@@ -25,6 +26,110 @@ def modulation(squared):
     low = np.abs(np.fft.rfft(bounded, axis=-1)[..., 1:17])**2
     shape = squared.shape[:-1]+(16, 4)
     return np.concatenate((envelope.reshape(shape).sum(-1), low), axis=-1)
+
+
+
+# Additional A columns go between the starter statistics and the old 96
+# features. The latter remain byte-for-byte compatible with earlier heads.
+BURST = 57
+
+
+@lru_cache(maxsize=1)
+def _cycle_basis():
+    # Scan adjacent fractional orders instead of rounding to an FFT bin.
+    f = np.r_[12.75:14.26:.25, 8.25:9.76:.25]
+    z = np.exp((-2j*np.pi/1024.)*f[:, None]*np.arange(1024.))
+    # Adjacent real and imaginary lanes preserve the temporal summation
+    # order and avoid per-element conversion in mixed real/complex dot.
+    return np.ascontiguousarray(z.T).view(np.float64)
+
+
+def burst(squared):
+    """A gain-free impact signature independent of carrier resonance."""
+    n = len(squared)
+    energy = squared / np.maximum(1.e-30, squared.mean(1, keepdims=True))
+    limited = np.minimum(energy, 2.)
+    amplitude = np.sqrt(energy)
+    bins = np.array([3, 5, 6, 8, 9, 10, 11, 13, 14, 16, 18, 20, 25, 27, 28,
+                     30, 39, 40, 41, 42, 54, 55, 56])-1
+
+    def sidebands(u):
+        p = np.abs(np.fft.rfft(u, axis=1)[:, 1:65])
+        return p[:, bins]/np.maximum(1.e-12, p.mean(1, keepdims=True))
+
+    def coherent(u):
+        centered = u-u.mean(1, keepdims=True)
+        coef = np.einsum("ij,jk->ik", centered, _cycle_basis()).view(np.complex128)
+        power = np.abs(coef)**2/np.maximum(1.e-18, np.sum(centered**2, axis=1, keepdims=True))
+        return power.reshape(n, 2, 7).max(2)
+
+    # Sorted local energies distinguish intermittent from stationary
+    # impacts. Check the inner race order across three demodulations.
+    local = np.sort(energy.reshape(n, 32, 32).mean(-1), axis=1)
+    raw, clip, rect = (coherent(z) for z in (energy, limited, amplitude))
+    lock = .5*rect[:, 0]+.3*clip[:, 0]+.2*raw[:, 0]-.2*rect[:, 1]
+    return np.column_stack((sidebands(energy), sidebands(limited), amplitude.mean(1),
+                            (energy**2).mean(1), amplitude.max(1),
+                            local[:, [0, 4, 8, 15, 23, 28, 31]], lock))
+
+
+def _fit_burst(features, y, race):
+    """Fit inner and outer impact modes with regularized pooled precision."""
+    inner, _, outer = race
+    if min((y == inner).sum(), (y == outer).sum()) < 8:
+        return None
+    idx = (y == inner) | (y == outer)
+    z, labels = features[idx, :-1], y[idx]
+    mu, sd = z.mean(0), np.maximum(z.std(0), 1.e-8)
+    a = (z-mu)/sd
+    centers, errors = [], []
+    distinct = True
+    for label in (inner, outer):
+        v = a[labels == label]
+        centered = v-v.mean(0)
+        direction = centered[np.argmax((centered**2).sum(1))]
+        for _ in range(6):
+            part = centered@direction > 0.
+            if min(part.sum(), len(v)-part.sum()) < 3:
+                return None
+            direction = v[part].mean(0)-v[~part].mean(0)
+        # The two modes should span both weak and impulsive contacts.
+        levels = z[labels == label, 47]
+        distinct &= max(np.median(levels[part]), np.median(levels[~part])) > 2.*min(
+            np.median(levels[part]), np.median(levels[~part]))
+        for block in (v[part], v[~part]):
+            centers.append(block.mean(0))
+            errors.append(block-centers[-1])
+    centers, errors = np.stack(centers), np.vstack(errors)
+    gram = errors.T@errors/len(errors)+.5*np.eye(a.shape[1])
+    proj = np.linalg.solve(gram, centers.T)
+    offset = -.5*(centers.T*proj).sum(0)
+    scores = (centers@proj+offset).reshape(4, 2, 2).max(-1)
+    scale = max(1.e-8, float(np.abs(scores[:, 0]-scores[:, 1]).mean()))
+    return dict(projection=(proj/sd[:, None]/scale).tolist(),
+                offset=((offset-(mu/sd)@proj)/scale).tolist(), distinct=bool(distinct))
+
+
+def burst_check(features, params):
+    scores = (features[:, :-1]@params["projection"]+params["offset"]).reshape(-1, 2, 2).max(2)
+    strength = scores[:, 0]-scores[:, 1]
+    # Near-Gaussian noise and weak, stationary impacts can align by chance.
+    impulsive = features[:, 47] > 4.
+    return (impulsive & (strength > .25) & params["distinct"],
+            impulsive & (features[:, -1] > 30.) & (strength > -.25))
+
+
+def mix_burst(logits, features, orders):
+    inner, _, outer = orders["race"]
+    mask = logits.argmax(1) == outer
+    if not mask.any():
+        return logits
+    mode, phase = burst_check(features[mask], orders["burst47"])
+    mask[mask] = mode | phase
+    # Only the race pair competes in this check. No normal or rolling
+    # element diagnosis can be changed by the binary expert.
+    logits[mask, inner] = logits[mask, outer]+.2*orders["separation"]
+    return logits
 
 
 def features(signal, stats, counts=None):
@@ -345,6 +450,10 @@ def fit(parent, train, spec):
             head["orders"]["race"] = [classes.index(k) for k in ("Inner", "Ball", "Outer")]
             head["orders"]["carrier"] = True
             head["orders"]["harmonics"] = True
+            if train["x"].shape[1] == 102+BURST:
+                extra = _fit_burst(train["x"][:, 6:-96], train["y"], head["orders"]["race"])
+                if extra is not None:
+                    head["orders"]["burst47"] = extra
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
     return child
@@ -352,7 +461,10 @@ def fit(parent, train, spec):
 
 def predict_head(meta, x):
     task, head = meta["profile"], meta["signal_v5"]
-    if x.ndim != 2 or x.shape[1] != len(meta["paths"]) + WIDTH[task] or not np.isfinite(x).all():
+    valid = (len(meta["paths"])+WIDTH[task],)
+    if task == "A":
+        valid = (102, 102+BURST)
+    if x.ndim != 2 or x.shape[1] not in valid or not np.isfinite(x).all():
         raise ValueError("missing signal features")
     raw = design(x, task, head)
     z = (raw - head["mean"]) / head["scale"]
@@ -361,7 +473,11 @@ def predict_head(meta, x):
         if "modes" in head:
             output += mode_logits(raw, **head["modes"])
         if "orders" in head:
-            output = mix_orders(raw, output, **head["orders"])
+            orders = head["orders"]
+            output = mix_orders(raw, output, **{k: v for k, v in orders.items() if k != "burst47"})
+            # A legacy 102-column batch lacks waveform evidence.
+            if "burst47" in orders and x.shape[1] == 102+BURST:
+                output = mix_burst(output, x[:, 6:-96], orders)
         p = np.exp(output - output.max(1, keepdims=True))
         return p / p.sum(1, keepdims=True)
     return np.clip(output, 0, head["max_rul"])

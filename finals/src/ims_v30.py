@@ -24,10 +24,14 @@ def features(x, out, work):
     if n == 1024:
         # CWRU has 64 log-power and 32 resolved modulations. Preserve
         # NumPy's contiguous per-band summation order from signals.features.
-        out[:, 6:70] = np.log(power.reshape(len(x), 64, -1).sum(2) + 1e-12)
+        squared = x*x
+        if out.shape[1] > 102:
+            from signals import burst
+            out[:, 6:-96] = burst(squared)
+        out[:, -96:-32] = np.log(power.reshape(len(x), 64, -1).sum(2) + 1e-12)
         from signals import modulation
-        envelope = modulation(x*x)
-        out[:, 70:] = np.log(envelope + 1e-12)
+        envelope = modulation(squared)
+        out[:, -32:] = np.log(envelope + 1e-12)
     else:
         out[:, 8:] = np.log(power.reshape(len(x), 128, -1).sum(2) + 1e-12)
     rms = np.sqrt(np.square(x, out=work).sum(1)/n)
@@ -135,6 +139,9 @@ def read(raw, projection, *, classes=None):
     if not ids:
         raise ValueError("dataset is empty")
     block, length, width = (32, 1024, 102) if cwru else (_TILE, 20480, 136)
+    if cwru and projection.get("burst"):
+        from signals import BURST
+        width += BURST
     matrix = np.empty((len(rows), width))
     wave = np.empty((min(block, len(rows)), length))
     work = np.empty_like(wave)

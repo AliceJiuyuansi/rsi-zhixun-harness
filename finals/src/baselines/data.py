@@ -143,6 +143,9 @@ def flatten(inputs, *, extend=False, stats=None):
         raise ValueError("expected 1..4096 numeric features")
     if extend:
         from signals import features
+        if extend == "burst47":
+            from signals import burst
+            values.extend(burst(((signal-signal.mean())**2)[None])[0])
         values.extend(features(signal, stats, counts) if signal.ndim == 2 else features(signal, stats))
     return paths, values
 
@@ -194,7 +197,7 @@ def read_dataset(path, task, classes=None, expected_paths=None, *, extend=False,
         raise ValueError("dataset must be a regular JSONL file no larger than 128 MiB")
     if (extend and task == "classification" and expected_paths == CW_SCHEMA and classes
             and cache is None and stats is None and projection is None):
-        return _vibration(path, dict(model=None, lookup={}, full=True), classes=classes)
+        return _vibration(path, dict(model=None, lookup={}, full=True, burst=extend == "burst47"), classes=classes)
     if (extend and task == "regression" and (projection is not None or (cache is None and stats is None))
             and expected_paths is not None and len(expected_paths) == 8):
         import ims_v30
