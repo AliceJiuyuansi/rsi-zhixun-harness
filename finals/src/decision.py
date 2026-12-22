@@ -2,7 +2,7 @@
 
 
 
-VERSION = "lora_ver48"
+VERSION = "lora_ver49"
 from selector import dump as encode, small as compact
 
 

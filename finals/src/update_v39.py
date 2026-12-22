@@ -400,10 +400,12 @@ def forecast(h, p, info):
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
+
 def compare_readout(h, x, y):
     """Ablate only the newest enabled readout at the same accepted gain."""
     from device_state import predict as serve
-    component = ("progress48" if "progress48" in h["renewal"] else
+    component = ("transition49" if "transition49" in h["renewal"] else
+                 "progress48" if "progress48" in h["renewal"] else
                  "interval47" if "interval47" in h["renewal"] else
                  "cadence46" if "cadence46" in h["renewal"] else "trend45")
     old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != component})
@@ -413,7 +415,7 @@ def compare_readout(h, x, y):
     audit = dict(component=component, n=len(y), changed=int(np.count_nonzero(abs(delta) > 1.e-7)),
                  shift=float(delta.mean()), previous=float(np.sqrt(np.mean((prior-y)**2))),
                  current=float(np.sqrt(np.mean((deployed-y)**2))))
-    if component == "progress48":
+    if component in ("progress48", "transition49"):
         # Score the same accepted clock with its temporary layer disabled.
         # Labels are used only for the aggregate report, never for training.
         durable = serve({k: v for k, v in h.items() if k != "renewal"}, x)
@@ -426,6 +428,7 @@ def compare_readout(h, x, y):
 
 def review(parent, child, train, before, val, original):
     """Keep the durable veto and log which readout survived model selection."""
+    import transition_v49
     fitted = child.meta["signal_v5"].get("renewal") or {}
     result, verdict = previous.review(parent, child, train, before, val, original)
     if ("events" in fitted and not verdict["passed"]
@@ -458,7 +461,24 @@ def review(parent, child, train, before, val, original):
                                validation=True, reason="overlay", risk=None)
                 break
         else:
-            child.meta["signal_v5"] = previous_fit
+            # A permanent fit remains vetoed. Test only a forecast of the
+            # accepted parent; its labels are still pending. A zero clock
+            # gain isolates this proposal from the failed provisional path.
+            if {"x", "new", "y"}.issubset(val):
+                fitted["gain"] = 0.
+                provisional = drift.measure(child, val)
+                forecast_only = transition_v49.select(frozen, train, val, provisional, verdict["rate"])
+            if "transition49" in fitted:
+                result = forecast_only
+                verdict["rate"].update(gain=0., overlay=True, reason="transition_only",
+                                       transition_recovery=True,
+                                       reference=arrival._metrics(provisional),
+                                       durable_reason=verdict["reason"], metrics=arrival._metrics(result))
+                verdict.update(temporary=True, temporary_rmse=result["rmse"],
+                               renew="rate", passed=True, validation=True,
+                               reason="overlay", risk=None)
+            else:
+                child.meta["signal_v5"] = previous_fit
     active = child.meta["signal_v5"].get("renewal") or {}
     if "events" in fitted:
         audit = verdict["rate"]
@@ -475,7 +495,14 @@ def review(parent, child, train, before, val, original):
             audit["short_life"] = bool(active["lifetime"] < child.meta["signal_v5"]["typical"])
         if audit["interval_active"]:
             audit["interval_scale"] = active["interval47"]["span"]
-        if audit["trend_active"] and val["new"].any():
+        if audit["active"] and "transition49" not in active:
+            result = transition_v49.select(child.meta["signal_v5"], train, val, result, audit)
+            verdict.update(temporary_rmse=result["rmse"])
+        audit["transition_active"] = "transition49" in active
+        transition = active.get("transition49", {})
+        audit["fleet_weight"] = transition.get("reliance", 0.)
+        audit["overlap_weight"] = transition.get("overlap", {}).get("late", 0.)
+        if (audit["trend_active"] or audit["transition_active"]) and "new" in val and val["new"].any():
             rows = val["new"]
             audit["trend_validation"] = compare_readout(
                 child.meta["signal_v5"], val["x"][rows], val["y"][rows])

@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver49
+
+[实验报告](../records/lora_ver49.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v49.md)
+
+bench_disjoint_v49 在四台来源设备间逐台留出，比较三种时间安排。所有计分行与更新行互斥。verify_v49、probe_trend_v49 核验实包实际采用的模型和预测变化，verify_ab_v49 和 verify_labels_v49 检查 A、B 路径和标签。
+
 ## lora_ver48
 
 [实验报告](../records/lora_ver48.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v48.md)

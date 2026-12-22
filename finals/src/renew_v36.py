@@ -101,7 +101,11 @@ def predict(h, p, base):
         # An inverse wear estimate can be precise around the wrong origin.
         # Let the release-based clock move it within a fraction of a lifetime.
         radius += transfer*np.maximum(.30*info["lifetime"]-radius, 0.)
-    return base+info["gain"]*weight*np.clip(target-base, -radius, radius)
+    current = base+info["gain"]*weight*np.clip(target-base, -radius, radius)
+    if "transition49" in info:
+        import transition_v49
+        return transition_v49.combine(p, info["transition49"], current, target, weight)
+    return current
 
 
 def _metrics(values):

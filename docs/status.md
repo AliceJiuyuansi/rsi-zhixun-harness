@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver49
+
+[实验报告](../finals/records/lora_ver49.md) · [复现步骤](../finals/training/trio_v49.md)
+
+首次收到 C 的四条训练观测时估计局部气路变化和采样时间分布，再对每个预测样本判断适用程度。增加训练、验证、计分样本互斥的逐设备回放，分开报告原始输入和模拟传感器偏移下的效果。A、B 和采样权重沿用。
+
 ## 2026-12-22 · lora_ver48
 
 [实验报告](../finals/records/lora_ver48.md) · [复现步骤](../finals/training/trio_v48.md)
