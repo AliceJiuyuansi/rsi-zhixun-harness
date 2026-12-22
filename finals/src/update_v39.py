@@ -163,6 +163,14 @@ def prepare(parent, child, train, spec):
             evidence = age@((tracks-pivot)/trend_sd)/len(y)
             weights = evidence/(1.+evidence@evidence)
             info["trend45"] = [pivot.tolist(), trend_sd.tolist(), weights.tolist()]
+            # With several pooled releases the next observation block no
+            # longer has the same width. Large heat shifts also confound
+            # pressure with wear. Keep the original readout in either case.
+            if len(y) <= 4 and hot < .5 and np.ptp(tracks[:, 0]) > 1.e-8:
+                # Cadence and wear are weakly identified by a short release.
+                # Keep a second, sensor-independent prediction at the middle
+                # of the next arrival block. Never use a validation label.
+                info["cadence46"] = float(max(0., bottom-.5*(width+1)*period))
         if mismatch > 0. or info["weak44"] > 0.:
             # Woodbury form with one column per fresh observation.
             gram = centered@centered.T + .5*len(sig)*np.eye(len(sig))
@@ -214,7 +222,8 @@ def forecast(h, p, info):
     # this release, limiting the adjustment to two cycles in either direction.
     slow = _unit(2.*event["vote"])
     change = 10.*(event["vote"]-p[:, 9])+.1*(event["lag"]-p[:, 16]+p[:, 15])
-    target += np.clip(slow*change, -2., 2.)
+    fleet_shift = np.clip(slow*change, -2., 2.)
+    target += fleet_shift
     # Compare operating shifts within this device, not with the source mean.
     long = _unit(event["vote"])
     short = _unit(-event["vote"])
@@ -297,17 +306,41 @@ def forecast(h, p, info):
                         # the dynamic discrepancy to this engine's own mean.
                         drift = p[:, 33]-p[:, 7]-info["thermal44"]
                         target += weak*np.clip(drift, -2., 2.)
+                        if "trend45" in info and "cadence46" in info:
+                            # Weak vote: the same noisy motion affected both
+                            # phase and inverse wear. Shrink that innovation
+                            # towards cadence and retain relative heat drift.
+                            thermal = drift-info["phase_shift"]
+                            change = .25*(info["cadence46"]-target+thermal)
+                            # For a short-lived route, discount the old short
+                            # prior when measured wear is still within the
+                            # uncertainty band of the last labelled flight.
+                            short = _unit((h["typical"]-info["lifetime"])/info["period"])
+                            first = (q-event["pressure"]*p[:, 17]-info["mean"][0])/info["sd"][0]
+                            change += 2.*short*(1.-hot)*_unit(1.-.5*first)
+                            # The inverse clock and the fleet vote share the
+                            # same wear channels. Once wear advances, avoid
+                            # charging the long-life displacement twice.
+                            change -= (1.-short)*_unit(first)*fleet_shift
+                            # A rejection can keep this readout in service
+                            # beyond the next block. Fade only the upward
+                            # credit once the inferred life falls below the
+                            # block center, without counting queries.
+                            recent = _unit(1.+(target-info["cadence46"])/info["period"])
+                            change = np.where(change > 0., recent*change, change)
+                            target += weak*np.clip(change, -3., 3.)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
 def compare_readout(h, x, y):
-    """Ablate the direction and scale terms at the same accepted gain."""
+    """Ablate only the newest enabled readout at the same accepted gain."""
     from device_state import predict as serve
-    old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != "trend45"})
+    component = "cadence46" if "cadence46" in h["renewal"] else "trend45"
+    old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != component})
     prior = serve(old, x)
     deployed = serve(h, x)
     delta = deployed-prior
-    return dict(n=len(y), changed=int(np.count_nonzero(abs(delta) > 1.e-7)),
+    return dict(component=component, n=len(y), changed=int(np.count_nonzero(abs(delta) > 1.e-7)),
                 shift=float(delta.mean()), previous=float(np.sqrt(np.mean((prior-y)**2))),
                 current=float(np.sqrt(np.mean((deployed-y)**2))))
 
@@ -328,7 +361,7 @@ def review(parent, child, train, before, val, original):
         # The direction update assumes a calibrated clock. A pure overlay
         # can span several later rejections, so retain its original support
         # and recompute its gain without any unverified trend.
-        fitted = {k: v for k, v in fitted.items() if k != "trend45"}
+        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46")}
         frozen = dict(parent.meta["signal_v5"], renewal=fitted,
                       renew_method="rate", train=train["sha256"])
         previous_fit = child.meta["signal_v5"]
@@ -356,6 +389,7 @@ def review(parent, child, train, before, val, original):
         audit["active"] = bool(verdict["passed"] and verdict["validation"]
                                and verdict.get("temporary") and "events" in active)
         audit["trend_active"] = audit["active"] and "trend45" in active
+        audit["cadence_active"] = audit["trend_active"] and "cadence46" in active
         if audit["trend_active"] and val["new"].any():
             rows = val["new"]
             audit["trend_validation"] = compare_readout(

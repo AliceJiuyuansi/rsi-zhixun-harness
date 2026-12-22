@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver45](finals/records/lora_ver45.md)。A 结合共振频带与包络周期复核故障。C 保持原有冷启动，在长期模型通过验收后，用新设备的磨损方向和寿命尺度校准首次更新。B 不变。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v45.md)
+当前发布 [lora_ver46](finals/records/lora_ver46.md)。A 用谐波和重复冲击复核内圈故障。C 用新设备的观测间隔与磨损进度校准首次更新，保持冷启动模型和 B 不变。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v46.md)
 
 ## 前期比赛记录
 

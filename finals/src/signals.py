@@ -185,11 +185,18 @@ def _fit_orders(x, labels, count, logits):
                 order_gap=max(.1, float(np.median(order_gaps))))
 
 
-def _race_contrast(x, logits, mixed, margin, physical, strength, separation, race, carrier=None):
+def _race_contrast(x, logits, mixed, margin, physical, strength, separation, race, carrier=None, harmonics=None):
     """Resolve competing resonances using the periodicity of strong impacts."""
     inner, ball, outer = race
     predicted = logits.argmax(1)
     use = (margin < .9) & ((predicted == inner) | (predicted == outer) | (predicted == ball))
+    # Carrier shifts can make the spectral classifier overconfident.
+    # Admit a conflicting inner-race order for an independent check,
+    # never allowing this path to re-enable the low-margin classifier.
+    witness = (physical.argmax(1) == inner) & (strength > 1.75)
+    witness &= ~use
+    if harmonics:
+        use |= witness
     if not use.any():
         return mixed
     # At 12 kHz and 1024 samples, the approximate outer and inner race
@@ -205,10 +212,11 @@ def _race_contrast(x, logits, mixed, margin, physical, strength, separation, rac
     # envelope head to favor inner before reconsidering a ball diagnosis.
     ratio = energy[:, :16].sum(1)/total
     rolling = predicted[use] == ball
+    uncertain = (predicted[use] == inner) | rolling | (predicted[use] == outer)
     confirm = (physical[use].argmax(1) == inner)*np.clip((strength[use]-1.25)*2., 0., 1.)
     amplitude = np.where(rolling, confirm*np.clip((ratio-14.)/4., 0., 1.),
                          np.clip((ratio-24.)/8., 0., 1.))
-    gain = 6.*separation*np.clip((.9-margin[use])*5., 0., 1.)*amplitude
+    gain = uncertain*6.*separation*np.clip((.9-margin[use])*5., 0., 1.)*amplitude
     mixed[use, inner] += gain*np.maximum(0., contrast)
     mixed[use, outer] += gain*np.maximum(0., -contrast)*(~rolling)
     if carrier:
@@ -240,18 +248,47 @@ def _race_contrast(x, logits, mixed, margin, physical, strength, separation, rac
         # Protect rolling elements when neither race order stands out.
         roll = (ramp((.18-abs(contrast))/.12)*ramp((4.5-width)/.75)*
                 ramp((36.-center)/1.25)*ramp((ratio-10.)/8.))
-        scale = separation*ramp((.9-margin[use])/.2)
+        scale = uncertain*separation*ramp((.9-margin[use])/.2)
         mixed[use, outer] += scale*(1.8*weak+.85*strong)
         mixed[use, inner] += scale*(wide+1.3*narrow)
         mixed[use, ball] += scale*.25*roll
+        if harmonics:
+            # The raw squared envelope preserves impulse harmonics. Its
+            # four-bin bands 4, 7 and 11 cover the inner-race fundamental
+            # and its next two harmonics. Compare outer-race bands 3, 5, 6.
+            raw = energy[:, :16]
+            peaks = (raw[:, 3]+raw[:, 6]+raw[:, 10]-raw[:, 2]-raw[:, 4]-raw[:, 5])
+            peaks /= raw.sum(1).clip(min=1.e-30)
+            line = ramp((3.65-width)/.75)*ramp(32.8-center)*ramp((ratio-8.)/5.)
+            line *= ramp((peaks-.05)/.20)
+            # At wider resonances use clipped shaft sidebands and the
+            # absolute share of the inner order to reject a single spike.
+            shoulder = (low[:, 5]+low[:, 7])/total
+            share = (low[:, 12]+low[:, 13])/total
+            spread = ramp((ratio-40.)/16.)*ramp((width-4.)/.8)
+            spread *= ramp((contrast+.03)/.07)*ramp((shoulder-.07)/.1)*ramp((share-.06)/.05)
+            outer_vote = ramp((-contrast-.04)/.12)*ramp((ratio-18.)/9.)*ramp((width-3.4)/.7)
+            gain = uncertain*separation*ramp((.9-margin[use])/.15)
+            mixed[use, inner] += gain*(.85*line+.9*spread)
+            mixed[use, outer] += gain*outer_vote*(~rolling)
+
+            # Strong corroboration can also overturn an apparently normal
+            # signal. Require agreement from independent clipped orders
+            # and a resolved harmonic comb or repetitive impulsive sidebands.
+            coherent = ramp((peaks-.10)/.06)*ramp((ratio-13.)/3.)
+            repetitive = ramp((ratio-45.)/15.)*ramp((shoulder-.12)/.08)
+            check = ramp((contrast-.10)/.07)*ramp((strength[use]-1.25)/.50)
+            boost = witness[use]*check*np.maximum(coherent, repetitive)
+            mixed[use, inner] += 1.5*separation*boost
     return mixed
 
 
-def mix_orders(x, logits, projection, offset, separation, order_gap, race=None, carrier=None):
-    # Require a weak primary decision AND strong independent modulation.
+def mix_orders(x, logits, projection, offset, separation, order_gap, race=None, carrier=None, harmonics=None):
+    # Standard mixing requires a weak primary decision. Only the supervised
+    # order witness below can challenge a confident primary diagnosis.
     # The two fitted margins normalize the optional race check as well.
     margin = np.diff(np.sort(logits)[:, -2:], axis=1)
-    if not (margin < (.9 if race else .75)*separation).any():
+    if not harmonics and not (margin < (.9 if race else .75)*separation).any():
         return logits
     weight = .8*np.clip((.75-margin/separation)/.25, 0., 1.)
     physical = _orders(x)@projection + offset
@@ -262,7 +299,7 @@ def mix_orders(x, logits, projection, offset, separation, order_gap, race=None, 
     mixed = logits+weight*(scale*_contrast(physical)-centered)
     if race:
         mixed = _race_contrast(x, logits, mixed, margin[:, 0]/separation,
-                               physical, evidence[:, 0], separation, race, carrier)
+                               physical, evidence[:, 0], separation, race, carrier, harmonics)
     return mixed
 
 
@@ -307,6 +344,7 @@ def fit(parent, train, spec):
         if set(classes) == {"Normal", "Inner", "Ball", "Outer"}:
             head["orders"]["race"] = [classes.index(k) for k in ("Inner", "Ball", "Outer")]
             head["orders"]["carrier"] = True
+            head["orders"]["harmonics"] = True
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
     return child

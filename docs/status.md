@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver46
+
+[实验报告](../finals/records/lora_ver46.md) · [复现步骤](../finals/training/trio_v46.md)
+
+A 在公开训练集按类内顺序分半留出时，1422 条故障样本误判从 23 降到 9。C 复用短期磨损后验，减轻寿命投票与磨损重复计入的问题。候选改变了部分扰动窗口，常规回放与扰动表现分别列入报告。
+
 ## 2026-12-22 · lora_ver45
 
 [实验报告](../finals/records/lora_ver45.md) · [复现步骤](../finals/training/trio_v45.md)

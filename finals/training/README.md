@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver46
+
+[实验报告](../records/lora_ver46.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v46.md)
+
+A 用 bench_carrier_v46 对比原分类器，用 bench_shapes_v46、bench_translate_v46 检查形态留出和共振漂移。C 用 bench_cross_v46 跟踪多通道扰动后的 S2 到 S5，用 verify_v46 和 probe_trend_v46 核对新修正是否实际采用。
+
 ## lora_ver45
 
 [实验报告](../records/lora_ver45.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v45.md)
