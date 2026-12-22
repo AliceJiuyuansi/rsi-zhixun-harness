@@ -139,7 +139,7 @@ class Session:
         cached = self.repeat or self.cached_measurement(data)
         if not cached and self.meta["profile"] == "A":
             from a_fast import extend_ceiling
-            cached = extend_ceiling(self.parent, data, self.state, self.checkpoint)
+            cached = extend_ceiling(self.parent, data, self.state, self.checkpoint, self.report)
         if cached:
             if "appended_validation" in cached:
                 self.report["appended_validation"] = cached["appended_validation"]
@@ -268,6 +268,8 @@ class Session:
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 fit_train = train
+                if self.meta["profile"] == "A":
+                    self.report["fit_rows"] = len(train["y"])
                 if self.meta["profile"] == "B":
                     if not train.get("projected"):
                         from b_sample_v37 import sample

@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver43](records/lora_ver43.md)。A 增加限幅包络谐波判别。C 核对气路动态与稳态磨损，隔离单传感器异常，并根据新设备的实际变化校准首次更新。B 保持不变。[沿用的 LoRA](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v43.md)
+当前发布 [lora_ver44](records/lora_ver44.md)。A 用冲击周期区分内外圈故障。C 按磨损速度调整初期寿命预测，收到标签后独立验收长期模型，并用新设备的热响应更新短期预测。B 沿用原模型。[LoRA 训练记录](records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](training/trio_v44.md)
 
 ## 现场赛目录速查
 
@@ -84,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver44` | A 冲击周期、C 寿命外推和首次更新分离，沿用 ver40 LoRA |
 | `lora_ver43` | A 限幅包络与 C 动态磨损、单传感器校正和局部更新，沿用 ver40 LoRA |
 | `lora_ver42` | C 冷启动与首次更新解耦，A 双原型分类，沿用 ver40 LoRA |
 | `lora_ver41` | C 冷启动与同设备条件预测，A 频谱稳健训练，沿用 ver40 LoRA |
@@ -159,7 +160,10 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver43
+python finals/package.py lora_ver44
+python finals/test_races_v44.py
+python finals/test_reserve_v44.py
+python finals/test_thermal_v44.py
 python finals/test_transient_v43.py
 python finals/test_sensor_v43.py
 python finals/test_local_v43.py

@@ -185,19 +185,52 @@ def _fit_orders(x, labels, count, logits):
                 order_gap=max(.1, float(np.median(order_gaps))))
 
 
-def mix_orders(x, logits, projection, offset, separation, order_gap):
+def _race_contrast(x, logits, mixed, margin, physical, strength, separation, race):
+    """Resolve competing resonances using the periodicity of strong impacts."""
+    inner, ball, outer = race
+    predicted = logits.argmax(1)
+    use = (margin < .9) & ((predicted == inner) | (predicted == outer) | (predicted == ball))
+    if not use.any():
+        return mixed
+    # At 12 kHz and 1024 samples, the approximate outer and inner race
+    # orders near 105 and 160 Hz fall at bins 9 and 13-14. Compare the
+    # resolved, bounded spectral energies. The common reference cancels.
+    env = x[use, 64:]
+    energy = np.exp(env-env.max(1, keepdims=True))
+    low = energy[:, 16:]
+    total = low.sum(1).clip(min=1.e-30)
+    contrast = (low[:, 12]+low[:, 13]-low[:, 8])/total
+    # Suppress accidental peaks on diffuse, weakly impulsive waveforms.
+    # Ball and inner signatures overlap. Require the independently fitted
+    # envelope head to favor inner before reconsidering a ball diagnosis.
+    ratio = energy[:, :16].sum(1)/total
+    rolling = predicted[use] == ball
+    confirm = (physical[use].argmax(1) == inner)*np.clip((strength[use]-1.25)*2., 0., 1.)
+    amplitude = np.where(rolling, confirm*np.clip((ratio-14.)/4., 0., 1.),
+                         np.clip((ratio-24.)/8., 0., 1.))
+    gain = 6.*separation*np.clip((.9-margin[use])*5., 0., 1.)*amplitude
+    mixed[use, inner] += gain*np.maximum(0., contrast)
+    mixed[use, outer] += gain*np.maximum(0., -contrast)*(~rolling)
+    return mixed
+
+
+def mix_orders(x, logits, projection, offset, separation, order_gap, race=None):
     # Require a weak primary decision AND strong independent modulation.
-    # Both thresholds scale with the training margins, without class rules.
+    # The two fitted margins normalize the optional race check as well.
     margin = np.diff(np.sort(logits)[:, -2:], axis=1)
-    weight = .8*np.clip((.75-margin/separation)/.25, 0., 1.)
-    if not weight.any():
+    if not (margin < (.9 if race else .75)*separation).any():
         return logits
+    weight = .8*np.clip((.75-margin/separation)/.25, 0., 1.)
     physical = _orders(x)@projection + offset
-    evidence = np.diff(np.sort(physical)[:, -2:], axis=1)
-    weight *= np.clip((evidence/order_gap-2.)/.25, 0., 1.)
+    evidence = np.diff(np.sort(physical)[:, -2:], axis=1)/order_gap
+    weight *= np.clip((evidence-2.)/.25, 0., 1.)
     centered = logits-logits.mean(1, keepdims=True)
     scale = np.sqrt((centered*centered).mean(1, keepdims=True))
-    return logits+weight*(scale*_contrast(physical)-centered)
+    mixed = logits+weight*(scale*_contrast(physical)-centered)
+    if race:
+        mixed = _race_contrast(x, logits, mixed, margin[:, 0]/separation,
+                               physical, evidence[:, 0], separation, race)
+    return mixed
 
 
 def fit(parent, train, spec):
@@ -237,6 +270,9 @@ def fit(parent, train, spec):
     if "modes" in head:
         logits = z@weights+bias+mode_logits(x, **head["modes"])
         head["orders"] = _fit_orders(x, train["y"], y.shape[1], logits)
+        classes = list(parent.meta["classes"])
+        if set(classes) == {"Normal", "Inner", "Ball", "Outer"}:
+            head["orders"]["race"] = [classes.index(k) for k in ("Inner", "Ball", "Outer")]
     head.update(mean=mean.tolist(), scale=scale.tolist(), bias=bias.tolist(), weights=weights.tolist())
     child.meta["signal_v5"] = head
     return child

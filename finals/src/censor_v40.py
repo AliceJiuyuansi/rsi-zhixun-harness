@@ -172,7 +172,7 @@ def flight(h, x):
     return (x[:, 219:255]-state["center"])@state["projection"]+state["mean"]
 
 
-def cold(h, p, base):
+def transient43(h, p, base):
     """Reconcile the steady gas path with the transient equilibrium."""
     state = h.get("response38")
     if not state or "flight43" not in state or p.shape[1] < 35:
@@ -276,3 +276,40 @@ def restore(h, x):
     for col in (73, 140, 207, 219, 231, 243):
         result[flagged, col:col+12] -= shift
     return result
+
+
+def cold(h, p, base):
+    """Shrink split votes to the measured early wear slope, per flight."""
+    value = transient43(h, p, base)
+    if h.get("launch_complete"):
+        return value
+    state = h.get("response38")
+    if (not state or "flight43" not in state or p.shape[1] < 35
+            or "regime_scale" not in h or "posterior" in h
+            or state.get("use_scale") or len(h["profiles"]) < 3):
+        return value
+
+    phase, heat, novelty, vote = p[:, 4], p[:, 7], p[:, 8], p[:, 9]
+    firm = _unit((abs(vote)-.7)/.15)
+    cool = _unit((2.-heat)/2.)
+    spread = np.maximum(p[:, 3], 1.)
+
+    # A weak vote previously pooled to a constant even as wear grew.
+    # Use the initial slope of the source trajectories independently
+    # of vote direction. Allow less service reserve for displaced
+    # regimes, especially where a cool baseline may conceal wear.
+    reserve = h["scatter"]*(.2+.5*novelty*(1.+cool))
+    age = .8*h["typical"]*state["slope"]*p[:, 1]
+    target = h["typical"]-reserve-age+p[:, 17]
+    pool = np.clip(target-value, -spread, spread)
+
+    # With agreement, use only a small thermal innovation. Reconcile
+    # low equilibrium temperatures with the short/long route prior.
+    # Saturate on hot routes to avoid counting thermal stress twice.
+    equilibrium = p[:, 33]
+    lag = (_unit(-vote)*(cool*(equilibrium+1.)+_unit(heat-2.))
+           + _unit(vote)*cool*(equilibrium+.6))
+    change = .45*(1.-firm)*pool+.3*firm*np.clip(lag, -2., 2.)
+    early = _unit((phase-.65)/.2)
+    adjusted = np.clip(value+early*change, 0., h["max_rul"])
+    return np.where(p[:, 6], adjusted, value)

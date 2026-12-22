@@ -102,14 +102,31 @@ def _rows(tail, meta, seen, validation):
                 or row["inputs"].keys() != {"cwru_f64le"}):
             raise ValueError("invalid A class or waveform fields")
         # Even on hold, decode every new training signal and verify the v4
-        # schema. Only validation needs the extra 96 spectral features.
+        # schema. Compute spectra for scoring or the optional training audit.
         paths, features = flatten(row["inputs"], extend=validation)
         if paths != meta["paths"] or not np.isfinite(features).all():
             raise ValueError("incompatible A waveform")
         yield features, row["answer"]
 
 
-def extend_ceiling(parent, data, state, checkpoint):
+def _race_audit(meta, rows):
+    """Aggregate diagnostics for new training rows, never control the fit."""
+    from signals import predict_head
+    x = np.asarray([v for v, _ in rows])
+    y = np.asarray([meta["classes"].index(k) for _, k in rows])
+    h = meta["signal_v5"]
+    old_order = {k: v for k, v in h["orders"].items() if k != "race"}
+    reference = dict(meta, signal_v5=dict(h, orders=old_order))
+    previous = predict_head(reference, x).argmax(1)
+    current = predict_head(meta, x).argmax(1)
+    return dict(n=len(y), changes=int((current != previous).sum()),
+                fixed=int(((current == y) & (previous != y)).sum()),
+                lost=int(((current != y) & (previous == y)).sum()),
+                errors={k: int(((y == i) & (current != y)).sum())
+                        for i, k in enumerate(meta["classes"])})
+
+
+def extend_ceiling(parent, data, state, checkpoint, report=None):
     """Return an exact updated measurement, or None to run the complete path."""
     meta = parent.meta
     if meta["profile"] != "A" or "signal_v5" not in meta:
@@ -125,6 +142,16 @@ def extend_ceiling(parent, data, state, checkpoint):
             return None
     except (OSError, TypeError, ValueError, KeyError, AttributeError, RecursionError):
         return None
+    # Measure only a verified append on a fitted spectral head. No raw
+    # waveform, identifier or individual prediction enters the receipt.
+    audit = report is not None and meta["signal_v5"].get("orders", {}).get("race")
+    if audit and train[1]:
+        rows = list(_rows(train[1], meta, seen, True))
+        if rows:
+            report["race_audit"] = _race_audit(meta, rows)
+    else:
+        for _ in _rows(train[1], meta, seen, False):
+            pass
     additions = list(_rows(val[1], meta, seen, True))
     if additions:
         x = np.array([a for a, _ in additions])
@@ -135,8 +162,6 @@ def extend_ceiling(parent, data, state, checkpoint):
             if meta["classes"][k] != target:
                 return None
             doc["metrics"]["by_label"][target]["n"] += 1
-    for _ in _rows(train[1], meta, seen, False):
-        pass
     _write(state / INDEX, train[0], val[0], seen)
     return dict(train=train[0], val=val[0], metrics=doc["metrics"], val_n=doc["val_n"]+len(additions),
                 appended_validation=len(additions))

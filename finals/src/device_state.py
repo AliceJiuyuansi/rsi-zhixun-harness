@@ -381,6 +381,16 @@ def durable(parent):
 
 def review(parent, child, train, before, val):
     reference = durable(parent)
+    # Compare continuation strategies on the same calibrated reference,
+    # independent of the launch-only reserve. A rejected candidate must
+    # leave the deployed parent's readout and sufficient statistics intact.
+    h = reference.meta["signal_v5"]
+    end_launch = "posterior" not in h and "flight43" in h.get("response38", {})
+    if end_launch and not h.get("launch_complete"):
+        if reference is parent:
+            reference = deepcopy(parent)
+        reference.meta["signal_v5"]["launch_complete"] = True
+    deployed = before
     if reference is not parent:
         import drift
         parent = reference
@@ -390,6 +400,8 @@ def review(parent, child, train, before, val):
         result, verdict = layer.review(parent, child, train, before, val, _legacy_review)
     else:
         result, verdict = _legacy_review(parent, child, train, before, val)
+    if end_launch:
+        verdict["launch_handoff"] = dict(deployed=deployed["rmse"], reference=before["rmse"])
     return terminal.select(child, val, result, verdict, before)
 
 

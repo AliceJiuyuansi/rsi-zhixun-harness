@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver44
+
+[实验报告](../finals/records/lora_ver44.md) · [复现步骤](../finals/training/trio_v44.md)
+
+A 按实际全量训练入口重测，跨形态分组的 Macro F1 从 0.364 增至 0.731。C 按训练设备留出，初期寿命预测的期望 RMSE 从 2.848 降至 2.832。不同设备上的变化方向不一致，尚无正式成绩。
+
 ## 2026-12-22 · lora_ver43
 
 [算法与回放](../finals/records/lora_ver43.md) · [原始训练记录](../finals/records/lv40-abc-evidence-r16-e3-s4031.md)

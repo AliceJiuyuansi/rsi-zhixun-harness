@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver44
+
+[实验报告](../records/lora_ver44.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v44.md)
+
+bench_races_v44 默认执行 A 的全量训练流程。bench_reserve_v44 和 bench_gas_v44 检查冷启动。bench_release_v44 从原始传感器信号生成设备偏移，bench_gate_v44 轮换首批验证样本。verify_v44 逐轮核验实采结果。
+
 ## lora_ver43
 
 [实验报告](../records/lora_ver43.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v43.md)

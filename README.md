@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver43](finals/records/lora_ver43.md)。A 增加限幅包络谐波判别。C 核对气路动态与稳态磨损，隔离单传感器异常，并根据新设备的实际变化校准首次更新。B 保持不变。[沿用的 LoRA](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v43.md)
+当前发布 [lora_ver44](finals/records/lora_ver44.md)。A 用冲击周期区分内外圈故障。C 按磨损速度调整初期寿命预测，收到标签后独立验收长期模型，并用新设备的热响应更新短期预测。B 沿用原模型。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v44.md)
 
 ## 前期比赛记录
 

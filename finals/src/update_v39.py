@@ -148,7 +148,12 @@ def prepare(parent, child, train, spec):
         # overestimate. A weak fleet vote alone need not imply long life.
         info["coverage43"] = float(1.-_unit(center/limit)*_unit(x[:, 8].mean()*2.))
         shift *= 1.-mismatch
-        if mismatch > 0.:
+        # A weak fleet vote makes that same vote an unreliable marker of
+        # device identity. Prefer the geometry of this batch on new routes.
+        info["weak44"] = float(_unit((.95-abs(vote))/.30)*_unit(2.*x[:, 8].mean()))
+        if info["weak44"] > 0. and x.shape[1] >= 35:
+            info["thermal44"] = float(np.mean(x[:, 33]-x[:, 7]))
+        if mismatch > 0. or info["weak44"] > 0.:
             # Woodbury form with one column per fresh observation.
             gram = centered@centered.T + .5*len(sig)*np.eye(len(sig))
             root = np.linalg.solve(np.linalg.cholesky(gram), centered)
@@ -233,7 +238,8 @@ def forecast(h, p, info):
             revised = _unit((p[:, 4]-.25)/.25)*(1.-transfer*(1.-advance))
             revised = (.75*support+.25*compatible*revised)*np.sqrt(compatible)
             support += transfer**2*(revised-support)
-            if info.get("mismatch43", 0.) > 0.:
+            weak = info.get("weak44", 0.)
+            if info.get("mismatch43", 0.) > 0. or weak > 0.:
                 # On unfamiliar routes test the full signature against
                 # this device's covariance and evidence of forward wear.
                 movement = delta@info["projection43"]
@@ -242,6 +248,19 @@ def forecast(h, p, info):
                 affinity = 1./(1.+(dist/3.)**3)
                 local = _unit((p[:, 4]-.12)/.2)*affinity*_unit(1.+(q-info["wear"])/1.5)
                 support += info["mismatch43"]*(local-support)
+                if weak:
+                    # The vote can flip inside the same lifetime. Use
+                    # thermal and operating changes as separate checks.
+                    metric = dist+.5*(heat**2+mode**2)
+                    confidence = _unit((p[:, 4]-.25)/.25)
+                    match = confidence/(1.+(metric/2.25)**3)
+                    support += weak*(match-support)
+                    if "thermal44" in info:
+                        # A thermal change unresolved in the steady reading
+                        # can distort the inferred wear increment. Compare
+                        # the dynamic discrepancy to this engine's own mean.
+                        drift = p[:, 33]-p[:, 7]-info["thermal44"]
+                        target += weak*np.clip(drift, -2., 2.)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
@@ -280,6 +299,8 @@ def review(parent, child, train, before, val, original):
     if "events" in fitted:
         audit = verdict["rate"]
         audit["events"] = fitted["events"]
+        audit["weak_route"] = fitted.get("weak44", 0.)
+        audit["thermal_reference"] = fitted.get("thermal44")
         audit["active"] = bool(verdict["passed"] and verdict["validation"]
                                and verdict.get("temporary") and "events" in active)
     return result, verdict
