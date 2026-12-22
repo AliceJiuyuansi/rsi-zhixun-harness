@@ -90,22 +90,54 @@ def forecast(h, p, info):
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
 
 
+def compensate(p, info, target, weight):
+    """Use a release-relative gas signature, never query history."""
+    delta = p[:, 20:32] - info['origin42']
+    discrepancy = delta[:, 0] + .5*(delta[:, 1] - delta[:, -1])
+    closeness = _unit(1.5 - np.mean(delta*delta, axis=1)/6.)
+    reliability = _unit(2.*p[:, 4])*closeness
+    support = weight + (1.-weight)*reliability
+    return target-np.clip(.5*discrepancy, -2., 2.), np.where(p[:, 6], support, 0.)
+
+
+def condition(p, info, estimate, target):
+    """Read the local arrival clock only on compatible operating points."""
+    local = info["local50"]
+    observed = p[:, 1]/local["noise"]-.2*p[:, 17]
+    dist = (observed[:, None]-local["profile"])/1.2
+    odds = local["log_mass"]-.5*dist**2
+    prob = np.exp(odds-odds.max(1, keepdims=True))
+    clock = prob@np.arange(prob.shape[1]-1., -1., -1.)/prob.sum(1)
+    delta = p[:, 20:32]-info["origin42"]
+    basis = np.asarray(info["projection43"])
+    # Discount motion outside the measured gas-path subspace.
+    miss = delta-(delta@basis)@basis.T
+    distance = np.mean(miss*miss, axis=1)
+    wear = observed-local["wear"]
+    support = (1./(1.+distance**3))*_unit(.65+wear/2.)*_unit(2.-wear/9.)
+    pooling = .5+.3*_unit(wear/3.)
+    proposal = target+pooling*(clock-target)
+    return np.where(p[:, 6], estimate+local["gain"]*support*(proposal-estimate), estimate)
+
+
 def predict(h, p, base):
     info = h.get("renewal")
     if not info or h.get("types") or h.get("regional"):
         return base
     target, weight = forecast(h, p, info)
+    if 'interval47' in info and 'origin42' in info:
+        target, weight = compensate(p, info, target, weight)
+        target = target.clip(0., h['max_rul'])
     radius = p[:, 3].clip(0.)
     transfer = info.get("events", {}).get("transport", 0.)
     if transfer:
         # An inverse wear estimate can be precise around the wrong origin.
         # Let the release-based clock move it within a fraction of a lifetime.
         radius += transfer*np.maximum(.30*info["lifetime"]-radius, 0.)
-    current = base+info["gain"]*weight*np.clip(target-base, -radius, radius)
-    if "transition49" in info:
-        import transition_v49
-        return transition_v49.combine(p, info["transition49"], current, target, weight)
-    return current
+    estimate = base+info["gain"]*weight*np.clip(target-base, -radius, radius)
+    if info.get("local50", {}).get("gain", 0.) > 0.:
+        return condition(p, info, estimate, target)
+    return estimate
 
 
 def _metrics(values):
@@ -164,32 +196,30 @@ def review(parent, child, train, before, val, original):
     base = drift.corrected(child.meta, val["x"])
     h["renewal"] = info
     increment = predict(h, val["x"], base)-base
-    # The relative-wear correction competes with the previous interval
-    # forecast at each legal gain. Never sacrifice an accepted reference
-    # just because a component failed its own validation check.
-    reference = None
-    if "progress48" in info:
-        reference = {k: v for k, v in info.items() if k != "progress48"}
-        audit["interval_trials"] = []
-    reference_step = None
     for gain in (1., .875, .75, .625, .5, .375, .25, .125):
         trial = drift.score_projection(h, val, base+gain*increment)
         rejected = [k for k, ceiling in bound.items() if trial[k] > ceiling+1.e-8]
         audit["trials"].append(dict(gain=gain, metrics=_metrics(trial), rejected=rejected))
-        if rejected and reference is not None:
-            if reference_step is None:
-                original_head = dict(h, renewal=reference)
-                reference_step = predict(original_head, val["x"], base)-base
-            fallback = drift.score_projection(h, val, base+gain*reference_step)
-            veto = [k for k, ceiling in bound.items() if fallback[k] > ceiling+1.e-8]
-            audit["interval_trials"].append(dict(gain=gain, metrics=_metrics(fallback), rejected=veto))
-            if not veto:
-                h["renewal"] = info = reference
-                audit["interval_retained"] = True
-                trial, rejected = fallback, []
         if not rejected:
             info["gain"] = gain
             audit.update(gain=gain, reason="accepted")
+            if "local50" in info:
+                # Preserve the original accepted strength. Reuse its exact
+                # constraints and evaluate the extra prediction separately.
+                local = info["local50"]
+                retained = base+gain*increment
+                local["gain"] = 1.
+                step = predict(h, val["x"], base)-retained
+                audit["initial_metrics"] = _metrics(trial)
+                for strength in (1., .75, .5, .25):
+                    proposed = drift.score_projection(h, val, retained+strength*step)
+                    if all(proposed[k] <= limit+1.e-8 for k, limit in bound.items()):
+                        local["gain"] = strength
+                        audit["local_metrics"] = _metrics(proposed)
+                        trial = proposed
+                        break
+                else:
+                    info.pop("local50")
             verdict.update(temporary=True, temporary_rmse=trial["rmse"])
             return trial, verdict
     h.pop("renewal")

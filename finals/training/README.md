@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver50
+
+[报告](../records/lora_ver50.md) · [训练记录](../records/top22-t01-r16-s4031.md) · [复现](trio_v50.md)
+
+paired_v50 对齐 T01 和 ver50 的逐窗结果，按 T01 的验收状态分组。probe_trend_v50 用真实采样执行两版完整提交包，复核首次更新和下一批拟合前的输出。
+
 ## lora_ver49
 
 [实验报告](../records/lora_ver49.md) · [原始训练记录](../records/lv40-abc-evidence-r16-e3-s4031.md) · [复现命令](trio_v49.md)

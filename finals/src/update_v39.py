@@ -186,12 +186,6 @@ def prepare(parent, child, train, spec):
                         expected=(np.exp(-decay*rul)/noise+intercept).tolist(),
                         log_mass=np.log(interval.clip(1.e-24)).tolist(),
                         span=float(pooled))
-                    # Require local wear progress before trusting a forward-only
-                    # age distribution. Pressure affects both anchors and queries.
-                    if hot == 0. and np.ptp(observed) > 1.e-8:
-                        info["progress48"] = dict(
-                            origin=float(observed.mean()),
-                            scatter=float(max(1., observed.std())))
         if mismatch > 0. or info["weak44"] > 0.:
             # Woodbury form with one column per fresh observation.
             gram = centered@centered.T + .5*len(sig)*np.eye(len(sig))
@@ -200,6 +194,15 @@ def prepare(parent, child, train, spec):
             info["effective43"] = float(centered.shape[1]-np.sum(root*root))
     # Propagate uncertainty about the age of the first labelled flight.
     rate_sd = float(rate*period/lifetime)
+    if "interval47" in info and len(y) == 4:
+        # Fit only from this training release. Integrate the unknown
+        # arrival time after profiling out the device's wear offset.
+        local = np.exp(-rate*rul)/noise
+        intercept = ((x[:, 1]-np.exp(-rate*y))/noise-.2*x[:, 17]).mean()
+        info["local50"] = dict(profile=(local+intercept).tolist(),
+                               log_mass=np.log(random.clip(1.e-24)).tolist(),
+                               wear=float((x[:, 1]/noise-.2*x[:, 17]).mean()),
+                               noise=float(noise))
     info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
                                          regular_mass=float(trust), vote=vote,
                                          conditional=True, sparse=sparse,
@@ -211,26 +214,6 @@ def prepare(parent, child, train, spec):
                 regularity=regular, lifetime=lifetime, offset=offset,
                 prior=prior.tolist(), mean=mean.tolist(), sd=sd.tolist(),
                 rul=np.clip(rul+shift, 0., bottom-.5).tolist())
-
-
-def reconcile(h, p, info):
-    """Temper a short-life forecast using independent changes since release.
-
-    A fleet vote and response lag can share a persistent device offset.
-    Subtract their values on the fitted training block before blending.
-    """
-    event = info["events"]
-    short = _unit((h["typical"]-info["lifetime"])/info["period"])
-    trust = info["weak44"]*short*(1.-info["regularity"])*(1.-_unit((info["heat"]-1.)/2.))
-    if not trust:
-        return np.zeros(len(p))
-    pivot = info["trend45"][0]
-    noise = max(.001, h["noise"])
-    wear = p[:, 1]/noise-pivot[0]/noise
-    dynamic = p[:, 32]-pivot[1]
-    lag = p[:, 16]-p[:, 15]-event["lag"]
-    change = 1.5*(p[:, 9]-event["vote"])+.06*lag+wear-dynamic
-    return trust*np.clip(change, -2., 2.)
 
 
 def forecast(h, p, info):
@@ -381,54 +364,26 @@ def forecast(h, p, info):
                                 cycles = np.arange(weights.shape[1]-1, -1, -1)
                                 estimate = (weights*cycles).sum(1)/weights.sum(1)
                                 target += .75*weak*np.clip(estimate-target, -6., 6.)
-                                if "progress48" in info:
-                                    # A weak fleet decision makes absolute age and
-                                    # wear correlated. Favor the relative clock for
-                                    # forward motion, undo it for backward evidence.
-                                    age = info["progress48"]
-                                    movement = (observed-age["origin"])/age["scatter"]
-                                    advancing = _unit(2.+movement)
-                                    # A compressed lifetime is poorly identified
-                                    # by a noisy first block. Rely on paired sensor
-                                    # differences there, avoiding a second boost
-                                    # to the same interval estimate.
-                                    resolved = weak if info["lifetime"] >= h["typical"] else 0.
-                                    shift = .75*resolved*np.clip(estimate-target, -4., 4.)
-                                    shift += reconcile(h, p, info)
-                                    target += np.clip(shift, -3., 3.)
-                                    support += resolved*(advancing*np.sqrt(_unit(support))-support)
     return target.clip(0., h["max_rul"]), np.where(p[:, 6], support, 0.)
-
 
 
 def compare_readout(h, x, y):
     """Ablate only the newest enabled readout at the same accepted gain."""
     from device_state import predict as serve
-    component = ("transition49" if "transition49" in h["renewal"] else
-                 "progress48" if "progress48" in h["renewal"] else
+    component = ("local50" if h["renewal"].get("local50", {}).get("gain", 0.) > 0. else
                  "interval47" if "interval47" in h["renewal"] else
                  "cadence46" if "cadence46" in h["renewal"] else "trend45")
     old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != component})
     prior = serve(old, x)
     deployed = serve(h, x)
     delta = deployed-prior
-    audit = dict(component=component, n=len(y), changed=int(np.count_nonzero(abs(delta) > 1.e-7)),
-                 shift=float(delta.mean()), previous=float(np.sqrt(np.mean((prior-y)**2))),
-                 current=float(np.sqrt(np.mean((deployed-y)**2))))
-    if component in ("progress48", "transition49"):
-        # Score the same accepted clock with its temporary layer disabled.
-        # Labels are used only for the aggregate report, never for training.
-        durable = serve({k: v for k, v in h.items() if k != "renewal"}, x)
-        audit.update(durable=float(np.sqrt(np.mean((durable-y)**2))),
-                     prior_bias=float(np.mean(prior-y)), bias=float(np.mean(deployed-y)),
-                     improved=int((abs(deployed-y)+1.e-7 < abs(prior-y)).sum()),
-                     worsened=int((abs(prior-y)+1.e-7 < abs(deployed-y)).sum()))
-    return audit
+    return dict(component=component, n=len(y), changed=int(np.count_nonzero(abs(delta) > 1.e-7)),
+                shift=float(delta.mean()), previous=float(np.sqrt(np.mean((prior-y)**2))),
+                current=float(np.sqrt(np.mean((deployed-y)**2))))
 
 
 def review(parent, child, train, before, val, original):
     """Keep the durable veto and log which readout survived model selection."""
-    import transition_v49
     fitted = child.meta["signal_v5"].get("renewal") or {}
     result, verdict = previous.review(parent, child, train, before, val, original)
     if ("events" in fitted and not verdict["passed"]
@@ -443,7 +398,7 @@ def review(parent, child, train, before, val, original):
         # The direction update assumes a calibrated clock. A pure overlay
         # can span several later rejections, so retain its original support
         # and recompute its gain without any unverified trend.
-        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46", "interval47", "progress48")}
+        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46", "interval47", "local50")}
         frozen = dict(parent.meta["signal_v5"], renewal=fitted,
                       renew_method="rate", train=train["sha256"])
         previous_fit = child.meta["signal_v5"]
@@ -461,24 +416,7 @@ def review(parent, child, train, before, val, original):
                                validation=True, reason="overlay", risk=None)
                 break
         else:
-            # A permanent fit remains vetoed. Test only a forecast of the
-            # accepted parent; its labels are still pending. A zero clock
-            # gain isolates this proposal from the failed provisional path.
-            if {"x", "new", "y"}.issubset(val):
-                fitted["gain"] = 0.
-                provisional = drift.measure(child, val)
-                forecast_only = transition_v49.select(frozen, train, val, provisional, verdict["rate"])
-            if "transition49" in fitted:
-                result = forecast_only
-                verdict["rate"].update(gain=0., overlay=True, reason="transition_only",
-                                       transition_recovery=True,
-                                       reference=arrival._metrics(provisional),
-                                       durable_reason=verdict["reason"], metrics=arrival._metrics(result))
-                verdict.update(temporary=True, temporary_rmse=result["rmse"],
-                               renew="rate", passed=True, validation=True,
-                               reason="overlay", risk=None)
-            else:
-                child.meta["signal_v5"] = previous_fit
+            child.meta["signal_v5"] = previous_fit
     active = child.meta["signal_v5"].get("renewal") or {}
     if "events" in fitted:
         audit = verdict["rate"]
@@ -490,19 +428,12 @@ def review(parent, child, train, before, val, original):
         audit["trend_active"] = audit["active"] and "trend45" in active
         audit["cadence_active"] = audit["trend_active"] and "cadence46" in active
         audit["interval_active"] = audit["cadence_active"] and "interval47" in active
-        audit["progress_active"] = audit["interval_active"] and "progress48" in active
-        if audit["progress_active"]:
-            audit["short_life"] = bool(active["lifetime"] < child.meta["signal_v5"]["typical"])
+        audit["local_active"] = audit["interval_active"] and active.get("local50", {}).get("gain", 0.) > 0.
+        if audit["local_active"]:
+            audit["local_gain"] = active["local50"]["gain"]
         if audit["interval_active"]:
             audit["interval_scale"] = active["interval47"]["span"]
-        if audit["active"] and "transition49" not in active:
-            result = transition_v49.select(child.meta["signal_v5"], train, val, result, audit)
-            verdict.update(temporary_rmse=result["rmse"])
-        audit["transition_active"] = "transition49" in active
-        transition = active.get("transition49", {})
-        audit["fleet_weight"] = transition.get("reliance", 0.)
-        audit["overlap_weight"] = transition.get("overlap", {}).get("late", 0.)
-        if (audit["trend_active"] or audit["transition_active"]) and "new" in val and val["new"].any():
+        if audit["trend_active"] and val["new"].any():
             rows = val["new"]
             audit["trend_validation"] = compare_readout(
                 child.meta["signal_v5"], val["x"][rows], val["y"][rows])

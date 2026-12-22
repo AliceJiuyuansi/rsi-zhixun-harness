@@ -2,6 +2,11 @@
 from copy import deepcopy
 from unittest import TestCase, main
 
+# Exercise the archived v49 readouts in this historical test process.
+import sys
+from pathlib import Path
+import test_v13  # establishes the shared source directory
+sys.path.insert(0, str(Path(__file__).parent/"variants/lora_ver49/src"))
 import test_interval_v47 as fixture
 from test_v34 import np
 import update_v39 as update

@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver50
+
+[实验报告](../finals/records/lora_ver50.md) · [复现步骤](../finals/training/trio_v50.md)
+
+补录 T01 原始参赛包的重建清单。在该版本上增加 C 的设备内观测间隔估计，复用 T01 的采样器，A、B 沿用。已核验采样路径和独立释放计划，正式增益待评测。
+
 ## 2026-12-22 · lora_ver49
 
 [实验报告](../finals/records/lora_ver49.md) · [复现步骤](../finals/training/trio_v49.md)

@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver49](finals/records/lora_ver49.md)。C 首次更新用新增训练样本估计气路变化方向与观测间隔，逐航次检查短期预测是否可信。保留 A、B 和现有 LoRA。[LoRA 训练记录](finals/records/lv40-abc-evidence-r16-e3-s4031.md) · [复现实验](finals/training/trio_v49.md)
+当前发布 [lora_ver50](finals/records/lora_ver50.md)。以 T01 为基线，C 首次更新按设备内磨损和气路变化估计剩余寿命，单独验收修正。A、B 和采样权重沿用 T01。[LoRA 训练记录](finals/records/top22-t01-r16-s4031.md) · [复现实验](finals/training/trio_v50.md)
 
 ## 前期比赛记录
 
