@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver51
+
+[实验报告](../finals/records/lora_ver51.md) · [复现步骤](../finals/training/trio_v51.md)
+
+只改 C 的临时读数，增加与同一基础强度的 T01 预测对照和训练样本寿命区间重叠的假设。保留 T01 的采样器，增加同一父模型下的动作对照和跨设备选择诊断。
+
 ## 2026-12-22 · lora_ver50
 
 [实验报告](../finals/records/lora_ver50.md) · [复现步骤](../finals/training/trio_v50.md)

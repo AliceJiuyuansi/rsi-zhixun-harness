@@ -18,14 +18,20 @@ from bench_fleet_v45 import fleets
 from bench_release_v44 import ds, fit_start, bench, life_state, read_dataset, physical, row, decode_signal
 
 
-def evaluate(model, arrays, key, ids, position):
+def evaluate(model, arrays, key, ids, position, action="A15"):
     tp, sp, y, vp, vy = arrays
     t, v = bench.release(tp, sp, y, vp, vy, [ids[position]], np.delete(ids[:5], position))
     v["projected"] = True
     assert t["y"].size == 4 and v["new"].sum() == 1
     before = bench.drift.measure(model, v)
     h = model.meta["signal_v5"]
-    child = ds.fit(model, t, ds.menu38(h, 4)["A15"])
+    import control_v35
+    _, state, _ = control_v35.observe(model, t, before)
+    features = []
+    if "speed" in state:
+        obs = control_v35.compact(dict(control=state, signal="update"), {}, ["arrival", "rate", "hold"])
+        features = sum([obs[field] for field in ("speed", "wear", "err", "type", "cold")], [])
+    child = ds.fit(model, t, ds.menu38(h, 4)[action])
     _, verdict = bench.drift.select_update("C", model, child, t, before, v)
     served = child if verdict["passed"] and verdict["validation"] else model
     actual = served.meta["signal_v5"]
@@ -36,7 +42,8 @@ def evaluate(model, arrays, key, ids, position):
     old = ds.predict(h, points)
     durable = ds.predict({k: val for k, val in actual.items() if k != "renewal"}, points)
     labels = np.r_[y[ids[5:10]], v["y"][v["new"]]]
-    return dict(key=key, pos=position, active=bool(info.get("active")), overlay=bool(info.get("overlay")),
+    return dict(key=key, pos=position, features=features,
+                mode=info.get("window_mode"), active=bool(info.get("active")), overlay=bool(info.get("overlay")),
                 progress=bool(info.get("progress_active")),
                 retained=bool(info.get("interval_retained")),
                 interval=bool(info.get("interval_active")), gain=float(renewal.get("gain", 0)),

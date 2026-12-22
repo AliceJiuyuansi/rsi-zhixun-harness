@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver51
+
+[实验报告](../records/lora_ver51.md) · [复现](trio_v51.md) · [训练记录](../records/top22-t01-r16-s4031.md)
+
+actions_v51 对比相同父模型上的三种决定，使用模型可见的数值摘要测试跨设备预测动作代价的可行性。probe_trend_v51 在两个独立进程中启动 ver50 和 ver51 源码包。
+
 ## lora_ver50
 
 [报告](../records/lora_ver50.md) · [训练记录](../records/top22-t01-r16-s4031.md) · [复现](trio_v50.md)

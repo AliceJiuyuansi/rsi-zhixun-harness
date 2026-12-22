@@ -1,6 +1,6 @@
 # 智训引擎现场赛 · v4 信号接口
 
-当前发布 [lora_ver50](records/lora_ver50.md)。以 T01 为基线，C 首次更新按设备内磨损和气路变化估计剩余寿命，单独验收修正。A、B 和采样权重沿用 T01。[LoRA 训练记录](records/top22-t01-r16-s4031.md) · [复现实验](training/trio_v50.md)
+当前发布 [lora_ver51](records/lora_ver51.md)。C 首次更新考虑寿命区间重叠，增加相对 T01 的验收。A、B 和采样权重沿用 T01。[LoRA 训练记录](records/top22-t01-r16-s4031.md) · [复现实验](training/trio_v51.md)
 
 ## 现场赛目录速查
 
@@ -84,6 +84,7 @@
 
 | 构建参数 | 用途 |
 |---|---|
+| `lora_ver51` | 比较两种观测时序假设，拒绝四项误差都没有改善的修正 |
 | `lora_ver50` | 在 T01 原验收上限内融合设备自身的磨损速率与机群读数 |
 | `T01` | ver47 配合气路差分与置信度补偿，保留原始包内版本标识 |
 | `lora_ver49` | C 引入气路轨迹与观测间隔的联合估计，独立审核临时预测，保留 A、B 和 ver40 LoRA |
@@ -167,7 +168,7 @@ A 同时检查类别召回，B、C 按公开验证寿命由低到高分为五组
 在 Python 3.11 环境安装 NumPy 1.26.4 和比赛官网提供的 contest-harness SDK 1.0.10。以下命令从仓库根目录执行。
 
 ```sh
-python finals/package.py lora_ver50
+python finals/package.py lora_ver51
 python finals/package.py T01
 python finals/test_local_v50.py
 python finals/package.py lora_ver49
