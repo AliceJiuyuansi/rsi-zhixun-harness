@@ -212,6 +212,14 @@ class Session:
         if self.meta["profile"] == "C":
             obs.update(clock=True, typed=True)
         obs = sel.small(dict(obs, lean=True, compact=True, word=True, route=True, robust=True))
+        if self.meta["profile"] == "C" and "A15" in opts and train is not None:
+            import atlas_v52 as atlas
+            h = self.parent.meta["signal_v5"]
+            if atlas.eligible(h, train):
+                x, y = atlas.batch(train)
+                obs = atlas.observation(atlas.evidence(np.asarray(h["atlas52"]), x, y,
+                                                      max(.001, h["noise"]), h["typical"]))
+                opts = obs["choices"]
         self.report.update(allowed=list(opts), parent_metrics=parent_score, signal=obs["signal"])
         self.report["mode"] = MODE
         self.mark("measure")

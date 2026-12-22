@@ -4,7 +4,7 @@
 
 [总决赛源码、版本清单与构建步骤](finals/README.md) · [当前入口](finals/src/contest_submission.py) · [ZIP 校验值](finals/SHA256SUMS)
 
-当前发布 [lora_ver51](finals/records/lora_ver51.md)。C 首次更新考虑寿命区间重叠，增加相对 T01 的验收。A、B 和采样权重沿用 T01。[LoRA 训练记录](finals/records/top22-t01-r16-s4031.md) · [复现实验](finals/training/trio_v51.md)
+当前发布 [lora_ver52](finals/records/lora_ver52.md)。C 首次更新用来源设备轨迹反推寿命，微调后的 LoRA 选择预测策略。A、B 策略沿用 T01。[训练记录](finals/records/lv52-atlas-r16-e3-s5253.md) · [复现实验](finals/training/trio_v52.md)
 
 ## 前期比赛记录
 

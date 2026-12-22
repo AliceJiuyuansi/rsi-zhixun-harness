@@ -1,5 +1,11 @@
 # 训练和实验记录
 
+## lora_ver52
+
+[实验报告](../records/lora_ver52.md) · [复现](trio_v52.md) · [训练记录](../records/lv52-atlas-r16-e3-s5253.md)
+
+oracle_v52 检查独立专家上限和真实采样决定。bench_v52 对比五阶段互斥数据流，panel_v52 从训练设备生成策略标签，probe_trend_v52 和 verify_ab_v52 核对实包预测和验收。
+
 ## lora_ver51
 
 [实验报告](../records/lora_ver51.md) · [复现](trio_v51.md) · [训练记录](../records/top22-t01-r16-s4031.md)

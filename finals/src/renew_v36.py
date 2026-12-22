@@ -100,69 +100,6 @@ def compensate(p, info, target, weight):
     return target-np.clip(.5*discrepancy, -2., 2.), np.where(p[:, 6], support, 0.)
 
 
-def proposals(p, info, estimate, target):
-    """Two timing assumptions, sharing the same four training flights."""
-    local = info["window51"]
-    observed = p[:, 1]/local["noise"]-.2*p[:, 17]
-    dist = (observed[:, None]-local["profile"])/1.2
-    odds = local["log_mass"]-.5*dist**2
-    top = odds.max(1, keepdims=True)
-    prob = np.exp(odds-top)
-    span = prob.shape[1]
-    clock = prob@np.arange(span-1., -1., -1.)/prob.sum(1)
-    delta = p[:, 20:32]-info["origin42"]
-    basis = np.asarray(info["projection43"])
-    miss = delta-(delta@basis)@basis.T
-    distance = np.mean(miss*miss, axis=1)
-    wear = observed-local["wear"]
-    # A pooled lifetime longer than the measured one indicates that
-    # rapid wear may itself account for more of the gas-path distance.
-    credit = _unit((info["interval47"]["span"]-info["lifetime"])/info["period"])
-    width = 1.+.5*credit
-    support = np.where(p[:, 6], _unit(2.-wear/9.)/(1.+(distance/width)**5), 0.)
-
-    # Resolve forward progress before relying on the one-sided clock.
-    forward = support*_unit(.5+wear/2.)*(.8*clock+.2*target-estimate)
-    # Expected truncation error if the current flight could be as early
-    # as the training prefix. Bound the adjustment by one mean interval.
-    early = (observed[:, None]-local["earlier"])/1.2
-    logw = local["earlier_log"]-.5*early**2
-    peak = np.maximum(top, logw.max(1, keepdims=True))
-    w = np.exp(logw-peak)
-    total = w.sum(1)+np.exp(top[:, 0]-peak[:, 0])*prob.sum(1)
-    extra = (w@np.arange(span, span+w.shape[1])-w.sum(1)*clock)/total
-    overlap = support*np.clip(extra, 0., info["period"])
-    # Blend the two delay hypotheses. Return to the forward clock
-    # after two noise units of observed wear.
-    blend = forward*_unit(wear/2.)+.5*overlap
-    # Avoid adding age credit twice on engines already assigned a
-    # longer lifetime than the pooled model. Keep downward corrections.
-    return {"forward": forward, "overlap": np.minimum(blend, credit*blend)}
-
-
-def admit(info, head, val, retained, reference, limits, steps, audit):
-    """Reject dominated extensions even when all absolute limits pass."""
-    import drift
-    local = info["window51"]
-    audit["initial_metrics"] = _metrics(reference)
-    audit["window_trials"] = []
-    for mode, step in steps.items():
-        for strength in (1., .75, .5, .25):
-            proposed = drift.score_projection(head, val, retained+strength*step)
-            failed = [k for k, cap in limits.items() if proposed[k] > cap+1.e-8]
-            if not any(proposed[k] < reference[k]-1.e-8 for k in limits):
-                failed.append("dominated")
-            audit["window_trials"].append(dict(mode=mode, strength=strength, rejected=failed))
-            if not failed:
-                local.update(gain=strength, mode=mode)
-                audit["local_metrics"] = _metrics(proposed)
-                return proposed
-            if failed == ["dominated"]:
-                break
-    info.pop("window51")
-    return reference
-
-
 def predict(h, p, base):
     info = h.get("renewal")
     if not info or h.get("types") or h.get("regional"):
@@ -177,11 +114,7 @@ def predict(h, p, base):
         # An inverse wear estimate can be precise around the wrong origin.
         # Let the release-based clock move it within a fraction of a lifetime.
         radius += transfer*np.maximum(.30*info["lifetime"]-radius, 0.)
-    estimate = base+info["gain"]*weight*np.clip(target-base, -radius, radius)
-    if info.get("window51", {}).get("gain", 0.) > 0.:
-        local = info["window51"]
-        return estimate+local["gain"]*proposals(p, info, estimate, target)[local["mode"]]
-    return estimate
+    return base+info["gain"]*weight*np.clip(target-base, -radius, radius)
 
 
 def _metrics(values):
@@ -247,12 +180,6 @@ def review(parent, child, train, before, val, original):
         if not rejected:
             info["gain"] = gain
             audit.update(gain=gain, reason="accepted")
-            if "window51" in info:
-                retained = base+gain*increment
-                target, weight = forecast(h, val["x"], info)
-                target, _ = compensate(val["x"], info, target, weight)
-                steps = proposals(val["x"], info, retained, target.clip(0., h["max_rul"]))
-                trial = admit(info, h, val, retained, trial, bound, steps, audit)
             verdict.update(temporary=True, temporary_rmse=trial["rmse"])
             return trial, verdict
     h.pop("renewal")

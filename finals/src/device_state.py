@@ -23,6 +23,7 @@ import renew_v36
 import update_v39
 import censor_v40
 import terminal_v40 as terminal
+import atlas_v52 as atlas
 from signals import PLANS
 
 INITIAL = {key: PLANS["C"][key] for key in ("A7", "A5", "A3", "A4", "A6")}
@@ -134,10 +135,19 @@ def fit(parent, train, spec):
         if "sysid" in h:
             import distill_v32
             h["student"] = distill_v32.fit(child, train, groups)
+        if "fingerprint" in h and groups:
+            source = project(child, x)
+            h["atlas52"] = atlas.library([(source[g], y[g]) for g in groups],
+                                         max(.001, h["noise"])).tolist()
         h.pop("anchor")
         h["anchor"] = sha256(json.dumps(h, sort_keys=True, allow_nan=False).encode()).hexdigest()
         h["consumed"] = [key.hex() for key in train.get("keys", ())]
         return child
+    observer = spec.get("observer")
+    if observer:
+        if spec not in atlas.SPECS.values() or not atlas.eligible(parent.meta["signal_v5"], train):
+            raise ValueError("invalid first-release trajectory")
+        spec = update_v39.SPECS["A15"]
     if (spec not in ADAPT.values() and spec not in renew_v36.SPECS.values()
             and spec not in update_v39.SPECS.values()) or parent.meta["signal_v5"]["train"] == train["sha256"]:
         raise ValueError("unknown policy or duplicate release")
@@ -169,6 +179,8 @@ def fit(parent, train, spec):
     if spec.get("renew"):
         layer = _layer(spec["renew"])
         layer.prepare(parent, child, train, spec)
+    if observer:
+        h["requested52"] = observer
     return child
 
 
@@ -250,7 +262,11 @@ def predict(h, p, *, phase_reference=False):
                 ref = cold_v35.cold(h, p, base)
                 estimate = censor_v40.steady if phase_reference else censor_v40.cold
                 readout = estimate(h, p, ref) if "response38" in h else ref
-                return update_v39.predict(h, p, readout) if h.get("renewal") else readout
+                if not h.get("renewal"):
+                    return readout
+                base = readout if h["renewal"].get("independent52") else update_v39.predict(h, p, readout)
+                observer = h["renewal"].get("observer52")
+                return atlas.apply(observer, p, base) if observer else base
             return engine_v34.cold(h, p, base) if "engine" in h else base
         return cold_v28.components(h, p)[0]
     base = guard.predict(h, p)
@@ -259,6 +275,9 @@ def predict(h, p, *, phase_reference=False):
     base = life.constrain(h.get("frontier"), p, life.read(h, p, base))
     layer = _layer(h.get("renew_method"))
     result = layer.predict(h, p, base) if h.get("renewal") else base
+    observer = (h.get("renewal") or {}).get("observer52")
+    if observer:
+        result = atlas.apply(observer, p, result)
     return terminal.apply(h["terminal"], p, result) if "terminal" in h else result
 
 
@@ -364,6 +383,10 @@ def durable(parent):
     # A temporary forecast can be published without committing a clock.
     # Keep the original labels outstanding until the durable fit succeeds.
     h = parent.meta["signal_v5"]
+    if "posterior" in h and "observer52" in (h.get("renewal") or {}):
+        reference = deepcopy(parent)
+        del reference.meta["signal_v5"]["renewal"]["observer52"]
+        return reference
     if "terminal" in h:
         # Strip only the temporary terminal readout. Sufficient statistics
         # remain available to the next fit, unchanged by model selection.
@@ -380,6 +403,7 @@ def durable(parent):
 
 
 def review(parent, child, train, before, val):
+    mode = child.meta["signal_v5"].pop("requested52", None)
     original = parent.meta["signal_v5"]
     reference = durable(parent)
     # Compare continuation strategies on the same calibrated reference,
@@ -410,7 +434,16 @@ def review(parent, child, train, before, val):
         if rows.any():
             verdict["trend_followup"] = update_v39.compare_readout(
                 original, train["x"][rows], train["y"][rows])
-    return terminal.select(child, val, result, verdict, before)
+    if "posterior" in original and "observer52" in (original.get("renewal") or {}):
+        x, y = atlas.batch(train)
+        if len(y):
+            def score(head):
+                return float(np.sqrt(np.mean((predict(head, x)-y)**2)))
+            verdict["followup52"] = dict(incumbent=score(h), served=score(original), n=len(y))
+    result, verdict = terminal.select(child, val, result, verdict, before)
+    if mode:
+        return atlas.review(parent, child, train, val, result, verdict, mode)
+    return result, verdict
 
 
 def _legacy_review(parent, child, train, before, val):

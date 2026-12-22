@@ -27,8 +27,23 @@ def serve():
         ids = tokenizer.encode(text, add_special_tokens=False).ids
         obs = json.loads(messages[-1]["content"]) if args.short_c else {}
         short = obs.get("task") == "C" or (args.short_retry and obs.get("task") == "B" and "retry" in obs)
-        result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=trio.SamplingParams(
-            max_tokens=2 if args.short_hold and obs.get("choices") == ["hold"] else 10 if short else 40, temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])).result(timeout=900)
+        params = trio.SamplingParams(
+            max_tokens=2 if args.short_hold and obs.get("choices") == ["hold"] else 10 if short else 40,
+            temperature=0, top_p=1, stop=["<|im_end|>", "<|endoftext|>"])
+        # Offline replay only. A timeout can leave a billable request in
+        # flight. Retry the identical prompt on the same sampler if enabled.
+        retries = int(os.environ.get("REPLAY_SAMPLE_RETRIES", "0"))
+        if not 0 <= retries <= 2:
+            raise ValueError("unsupported retry count")
+        for attempt in range(retries+1):
+            try:
+                result = client.sample(trio.ModelInput.from_ints(ids), sampling_params=params).result(
+                    timeout=25 if retries else 900)
+                break
+            except TimeoutError:
+                if attempt == retries:
+                    raise
+                print("sampler response timeout, repeating prompt", file=sys.stderr, flush=True)
         seq, = result.sequences
         raw = seq.text if seq.text is not None else tokenizer.decode(seq.tokens)
         return dict(messages=messages, model=uri or sampler.MODEL, sampling_run=client.sampling_run_cuid,

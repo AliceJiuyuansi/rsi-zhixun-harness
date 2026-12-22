@@ -160,7 +160,8 @@ def names(obs):
         return dict(mapping, A2="track", A0="memory", A4="pace")
     if obs.get("typed") and obs["task"] == "C":
         extra = ({"A16": "clock", "A13": "flight", "A12": "scale", "A9": "health", "A10": "curve", "A11": "robust"} if obs["signal"] == "init"
-                 else {"A9": "local", "A10": "balance", "A11": "pace", "A14": "arrival", "A15": "rate"})
+                 else {"A9": "local", "A10": "balance", "A11": "pace", "A14": "arrival", "A15": "rate",
+                       "A17": "atlas", "A18": "dynamic", "A19": "phase"})
         return dict(mapping, **extra, A1="lifetime" if obs["signal"] == "init" else "carry",
                     A3="pulse", A4="range", A5="pooled", A6="dynamic", A7="typed" if obs["signal"] == "init" else "joint",
                     A0="offset")
@@ -237,6 +238,9 @@ def compact_policy(obs, methods):
 def transfer_messages(obs):
     named = names(obs)
     methods = {named[k]: v for k, v in obs["choices"].items()}
+    if "atlas" in obs:
+        return [dict(role="user", content=dump(dict(task="C", choices=list(methods),
+                                                   trajectory=obs["atlas"])))]
     if obs.get("lean") and obs["signal"] == "hold":
         if list(methods) != ["hold"]:
             raise ValueError("ambiguous hold request")

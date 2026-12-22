@@ -1,5 +1,11 @@
 # 项目进度快照
 
+## 2026-12-22 · lora_ver52
+
+[实验报告](../finals/records/lora_ver52.md) · [复现步骤](../finals/training/trio_v52.md)
+
+C 首次更新引入三个独立的来源轨迹专家，用训练前缀误差和分组验证控制临时读数。重训共享 LoRA，保留 T01 的 A、B 策略。报告分开记录独立专家上限、完整验收回放和真实采样结果。正式评测由队伍提交。
+
 ## 2026-12-22 · lora_ver51
 
 [实验报告](../finals/records/lora_ver51.md) · [复现步骤](../finals/training/trio_v51.md)

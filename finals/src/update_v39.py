@@ -194,23 +194,6 @@ def prepare(parent, child, train, spec):
             info["effective43"] = float(centered.shape[1]-np.sum(root*root))
     # Propagate uncertainty about the age of the first labelled flight.
     rate_sd = float(rate*period/lifetime)
-    if "interval47" in info and len(y) == 4:
-        # Fit only from this training release. Integrate the unknown
-        # arrival time after profiling out the device's wear offset.
-        local = np.exp(-rate*rul)/noise
-        intercept = ((x[:, 1]-np.exp(-rate*y))/noise-.2*x[:, 17]).mean()
-        # The prediction stream may overlap the labelled prefix in age.
-        # Integrate a second hypothesis extending the prior back through
-        # the observed span. Its total probability equals one extra gap.
-        overlap = np.arange(bottom, y.max()+1.)
-        earlier = np.exp(-rate*overlap)/noise+intercept
-        mass = np.exp(-.5*((overlap-bottom)/period)**2)
-        info["window51"] = dict(profile=(local+intercept).tolist(),
-                               earlier=earlier.tolist(),
-                               earlier_log=np.log((mass/mass.sum()/width).clip(1.e-24)).tolist(),
-                               log_mass=np.log(random.clip(1.e-24)).tolist(),
-                               wear=float((x[:, 1]/noise-.2*x[:, 17]).mean()),
-                               noise=float(noise))
     info.update(kind="rate", events=dict(draws=draws, pressure=pressure,
                                          regular_mass=float(trust), vote=vote,
                                          conditional=True, sparse=sparse,
@@ -378,8 +361,7 @@ def forecast(h, p, info):
 def compare_readout(h, x, y):
     """Ablate only the newest enabled readout at the same accepted gain."""
     from device_state import predict as serve
-    component = ("window51" if h["renewal"].get("window51", {}).get("gain", 0.) > 0. else
-                 "interval47" if "interval47" in h["renewal"] else
+    component = ("interval47" if "interval47" in h["renewal"] else
                  "cadence46" if "cadence46" in h["renewal"] else "trend45")
     old = dict(h, renewal={k: v for k, v in h["renewal"].items() if k != component})
     prior = serve(old, x)
@@ -406,7 +388,7 @@ def review(parent, child, train, before, val, original):
         # The direction update assumes a calibrated clock. A pure overlay
         # can span several later rejections, so retain its original support
         # and recompute its gain without any unverified trend.
-        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46", "interval47", "window51")}
+        fitted = {k: v for k, v in fitted.items() if k not in ("trend45", "cadence46", "interval47")}
         frozen = dict(parent.meta["signal_v5"], renewal=fitted,
                       renew_method="rate", train=train["sha256"])
         previous_fit = child.meta["signal_v5"]
@@ -436,10 +418,6 @@ def review(parent, child, train, before, val, original):
         audit["trend_active"] = audit["active"] and "trend45" in active
         audit["cadence_active"] = audit["trend_active"] and "cadence46" in active
         audit["interval_active"] = audit["cadence_active"] and "interval47" in active
-        audit["local_active"] = audit["interval_active"] and active.get("window51", {}).get("gain", 0.) > 0.
-        if audit["local_active"]:
-            audit["local_gain"] = active["window51"]["gain"]
-            audit["window_mode"] = active["window51"]["mode"]
         if audit["interval_active"]:
             audit["interval_scale"] = active["interval47"]["span"]
         if audit["trend_active"] and val["new"].any():

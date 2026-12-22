@@ -3,6 +3,10 @@ import json
 from unittest import TestCase, main
 from unittest.mock import patch
 
+import sys
+from pathlib import Path
+import test_v13
+sys.path.insert(0, str(Path(__file__).parent/"variants/lora_ver51/src"))
 import test_interval_v47 as fixture
 from test_v34 import np, state
 import renew_v36 as arrival
